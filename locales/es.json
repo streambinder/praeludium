@@ -278,6 +278,7 @@
   "today.done_skipped": "Completadas y saltadas",
   "today.empty_plan_post": ".",
   "today.empty_plan_pre": "Ninguna pieza en el plan de hoy: audiciones pasadas, o el tiempo de estudio de hoy ya está agotado. Ver ",
+  "today.generate_plan": "Generar plan de estudio",
   "today.in_plan": "piezas en el plan",
   "today.intro": "Dime cuándo puedes practicar: añade tus franjas de estudio y construiré el plan del día.",
   "today.log": "Registrar",
@@ -303,9 +304,9 @@
     "other": "%d saltadas"
   },
   "today.skipped_plan_badge": "saltada por el plan",
+  "today.study_today": "Qué estudiar hoy",
   "today.suggested": "%s sugeridos",
   "today.to_declare": "Por declarar",
-  "today.what": "¿Qué estudiarás hoy?",
   "today.why": "¿Por qué hoy? puntuación %s",
   "today.x_of_y": "%d de %d"
 }
