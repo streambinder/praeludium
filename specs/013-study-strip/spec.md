@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-05
 
-**Status**: Draft
+**Status**: Complete
 
 **Input**: User description: «1. rinomina Cosa studi oggi? in
 Genera piano di studio 2. rendilo collapsed come Registra una
