@@ -7,9 +7,10 @@
 <p class="hero-sub">{{ t("today.intro") }}</p>
 </section>
 {% include "readiness_partial.html" %}
+{% include "strip_partial.html" %}
 <section class="panel reveal">
-<h2>{{ t("today.what") }}</h2>
-{% include "avail_form.html" %}
+<details><summary>{{ t("today.generate_plan") }}</summary><div class="details-body">{% include "avail_form.html" %}</div></details>
+{% include "manual_form.html" %}
 </section>
 {% else %}
 <section class="hero reveal">
@@ -25,7 +26,7 @@
 </section>
 
 {% include "readiness_partial.html" %}
-
+{% include "strip_partial.html" %}
 <section class="panel reveal">
 <div class="section-head"><h2>{{ t("today.availability") }}</h2></div>
 <ul class="windows">
@@ -35,39 +36,9 @@
 <form method="post" action="/availability/delete" class="inline"><input type="hidden" name="id" value="{{ v.ID }}"><button class="link" type="submit" aria-label="{{ t("common.delete_window") }}">✕</button></form></li>{% endfor %}
 </ul>
 <details><summary>{{ t("today.add_window") }}</summary><div class="details-body">{% include "avail_form.html" %}</div></details>
+{% include "manual_form.html" %}
 </section>
 {% endif %}
-
-<section class="panel reveal">
-<details><summary>{{ t("today.manual") }}</summary>
-<div class="details-body">
-<form method="post" action="/session" class="checkin">
-<div class="timer" data-manual="1" data-day="{{ Date }}">
-<span class="timer-display">0:00</span>
-<button type="button" class="secondary timer-toggle">{{ t("timer.start") }}</button>
-<button type="button" class="secondary timer-done" hidden>{{ t("timer.use") }}</button>
-</div>
-<div class="row">
-<label>{{ t("today.piece") }} <select name="piece_id" required>
-<option value="">{{ t("today.choose") }}</option>
-{% for p in Pieces %}<option value="{{ p.ID }}">{{ p.Composer }} — {{ p.Work }}{% if p.Movement %} ({{ p.Movement }}){% endif %}</option>{% endfor %}
-</select></label>
-<label>{{ t("today.minutes") }} <input type="number" name="minutes" value="10" min="0" max="600"></label>
-</div>
-<div class="row">
-<label>{{ t("field.session_date") }} <input type="date" name="date" value="{{ Date }}"></label>
-</div>
-<div class="row">
-<label>{{ t("field.security") }} <input type="range" name="confidence" min="1" max="5" step="1" value="3" oninput="this.nextElementSibling.textContent=this.value+'/5'"> <output>3/5</output></label>
-<label>{{ t("field.metronome") }} <input type="number" name="bpm" min="1" max="400" placeholder="{{ t("field.optional") }}"></label>
-</div>
-<label id="segment-wrap" hidden>{{ t("segment.field") }} <select name="segment_id" id="segment-select"><option value="">{{ t("segment.whole") }}</option></select></label>
-<div class="row btns">
-<button type="submit">{{ t("today.log") }}</button>
-</div>
-</form>
-</div></details>
-</section>
 
 <script>
 var L = { neverTouched: {{ t("js.never_touched") | tojson | safe }}, saved: {{ t("js.saved") | tojson | safe }}, errorRetry: {{ t("js.error_retry") | tojson | safe }}, progressFmt: {{ t("today.x_of_y") | tojson | safe }}, start: {{ t("timer.start") | tojson | safe }}, pause: {{ t("timer.pause") | tojson | safe }}, resume: {{ t("timer.resume") | tojson | safe }}, skipConfirm: {{ t("today.skip_confirm") | tojson | safe }} };

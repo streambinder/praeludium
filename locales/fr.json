@@ -278,6 +278,7 @@
   "today.done_skipped": "Terminés et passés",
   "today.empty_plan_post": ".",
   "today.empty_plan_pre": "Aucun morceau dans le plan d'aujourd'hui : auditions passées, ou temps d'étude du jour déjà épuisé. Voir ",
+  "today.generate_plan": "Générer le plan d'étude",
   "today.in_plan": "morceaux au plan",
   "today.intro": "Dites-moi quand vous pouvez pratiquer : ajoutez vos plages d'étude et je construirai le plan de la journée.",
   "today.log": "Enregistrer",
@@ -303,9 +304,9 @@
     "other": "%d passés"
   },
   "today.skipped_plan_badge": "écarté par le plan",
+  "today.study_today": "Quoi étudier aujourd'hui",
   "today.suggested": "%s suggérées",
   "today.to_declare": "À déclarer",
-  "today.what": "Qu'étudierez-vous aujourd'hui ?",
   "today.why": "Pourquoi aujourd'hui ? score %s",
   "today.x_of_y": "%d sur %d"
 }

@@ -379,6 +379,10 @@ pub struct TodayData {
     pub no_budget: bool,
     #[serde(rename = "Items")]
     pub items: Vec<PlanItem>,
+    /// The full ranked list for the "Cosa studiare oggi"
+    /// strip: every build_plan item, untruncated.
+    #[serde(rename = "Ranked")]
+    pub ranked: Vec<PlanItem>,
     #[serde(rename = "OpenCount")]
     pub open_count: i64,
     #[serde(rename = "DoneCount")]
@@ -1197,6 +1201,9 @@ impl App {
         for it in &data.items {
             tmp.push(it.piece.clone());
         }
+        for it in &data.ranked {
+            tmp.push(it.piece.clone());
+        }
         for e in &data.extra_done {
             tmp.push(e.p.clone());
         }
@@ -1216,6 +1223,19 @@ impl App {
                 }
             }
         }
+        for i in 0..data.ranked.len() {
+            let stamped = tmp[k].clone();
+            k += 1;
+            data.ranked[i].piece = stamped.clone();
+            for ui in 0..data.ranked[i].upcoming.len() {
+                for c in &stamped.auditions {
+                    if c.id == data.ranked[i].upcoming[ui].id {
+                        data.ranked[i].upcoming[ui].level = c.level;
+                        data.ranked[i].upcoming[ui].prep = c.prep;
+                    }
+                }
+            }
+        }
         for i in 0..data.extra_done.len() {
             data.extra_done[i].p = tmp[k].clone();
             k += 1;
@@ -1230,9 +1250,12 @@ impl App {
         for it in &data.items {
             members.extend(it.pool.iter().cloned());
         }
+        for it in &data.ranked {
+            members.extend(it.pool.iter().cloned());
+        }
         if !members.is_empty() {
             self.stamp_prep_levels(&mut members)?;
-            for it in &mut data.items {
+            for it in data.items.iter_mut().chain(data.ranked.iter_mut()) {
                 for m in &mut it.pool {
                     if let Some(stamped) = members.iter().find(|s| s.id == m.id) {
                         *m = stamped.clone();
@@ -1441,6 +1464,13 @@ pub async fn handle_today(State(app): State<Shared>, headers: HeaderMap) -> Resp
     fill_baseline(&mut data, &pieces, &valued);
     if let Err(e) = app.fill_today_plan(&mut data, &avail, &today) {
         return err500(&e);
+    }
+    // The strip ranks every scored item, whether or not the
+    // plan itself renders: it needs neither the baseline nor
+    // the availability nor the budget.
+    match app.build_plan(&today) {
+        Ok(ranked) => data.ranked = ranked,
+        Err(e) => return err500(&e),
     }
     // The manual log list shows only pieces that belong to at least one
     // enrolled audition; the session handler still accepts any piece.
@@ -4170,6 +4200,34 @@ mod tests {
             .unwrap();
         assert!(item.practiced);
         assert_eq!(item.logged, 15);
+    }
+
+    #[test]
+    fn practiced_piece_ranks_lower_in_build_plan() {
+        let app = test_app();
+        let a1 = seed_audition(&app, "2027-01-08", 4);
+        let p1 = seed_piece(&app, 1);
+        let p2 = seed_piece(&app, 1);
+        link(&app, p1, a1);
+        link(&app, p2, a1);
+        // Both rated 3: p1 last practiced three days ago,
+        // p2 never practiced, so p2 ranks first.
+        seed_session(&app, "2026-10-19", p1, 0, 3, "baseline");
+        seed_session(&app, "2026-10-19", p2, 0, 3, "baseline");
+        seed_session(&app, "2026-10-17", p1, 20, 3, "");
+        let plan = app.build_plan("2026-10-20").unwrap();
+        assert_eq!(plan.len(), 2);
+        assert_eq!(plan[0].piece.id, p2);
+        assert_eq!(plan[1].piece.id, p1);
+        let before = plan[0].score;
+        // A session today resets the recency of p2 to its
+        // minimum, so p2 drops below p1.
+        seed_session(&app, "2026-10-20", p2, 20, 3, "");
+        let plan = app.build_plan("2026-10-20").unwrap();
+        assert_eq!(plan.len(), 2);
+        assert_eq!(plan[0].piece.id, p1);
+        assert_eq!(plan[1].piece.id, p2);
+        assert!(plan[1].score < before);
     }
 
     #[test]

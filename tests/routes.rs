@@ -157,6 +157,20 @@ fn today() -> String {
     chrono::Local::now().format("%Y-%m-%d").to_string()
 }
 
+/// A date n days before today, as YYYY-MM-DD.
+fn days_ago(n: i64) -> String {
+    (chrono::Local::now() - chrono::Duration::days(n))
+        .format("%Y-%m-%d")
+        .to_string()
+}
+
+/// The ranked strip section of a rendered home page.
+fn strip_section(body: &str) -> &str {
+    let start = body.find("<div class=\"strip\">").unwrap();
+    let end = body[start..].find("</section>").unwrap() + start;
+    &body[start..end]
+}
+
 #[tokio::test]
 async fn empty_app_pages_render() {
     let r = test_router();
@@ -1229,6 +1243,173 @@ async fn today_plan_renders_segmented_items() {
     assert!(body.contains("Cadenza"), "segment label on the plan");
     assert!(body.contains("segment_id"), "segment select on the card");
     assert!(body.contains("Roma") && body.contains("Napoli"));
+}
+
+#[tokio::test]
+async fn today_strip_matches_build_plan_order_and_count() {
+    let (r, app) = test_app();
+    let today = today();
+    let roma = seed_audition(&app, "Roma", "2027-01-10", 4);
+    let never = seed_piece(&app, "Haydn", "Concerto", "solo", 1);
+    let three_days = seed_piece(&app, "Bach", "Suite", "solo", 1);
+    let yesterday = seed_piece(&app, "Mozart", "Sonata", "solo", 1);
+    for pid in [never, three_days, yesterday] {
+        link(&app, pid, roma);
+    }
+    seed_session(&app, &days_ago(3), three_days, 20, 3, "");
+    seed_session(&app, &days_ago(1), yesterday, 20, 3, "");
+    {
+        let db = app.db.lock().unwrap();
+        db.execute(
+            "INSERT INTO availability (date, start_min, end_min, kind) VALUES (?1, 0, 1439, 'free')",
+            rusqlite::params![today],
+        )
+        .unwrap();
+    }
+    declare_all_baselines(&app);
+    // Never practiced ranks first, three days ago second,
+    // yesterday last: the rest penalty halves its score.
+    let expected = app.build_plan(&today).unwrap();
+    assert_eq!(expected.len(), 3);
+    assert_eq!(expected[0].piece.id, never);
+    assert_eq!(expected[1].piece.id, three_days);
+    assert_eq!(expected[2].piece.id, yesterday);
+    let resp = r.clone().oneshot(req("GET", "/")).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let body = body_string(resp).await;
+    let strip = strip_section(&body);
+    assert_eq!(
+        strip.matches("strip-card").count(),
+        3,
+        "the strip holds every scored item"
+    );
+    let titles = ["Haydn — Concerto", "Bach — Suite", "Mozart — Sonata"];
+    let mut pos = 0;
+    for title in titles {
+        let at = strip[pos..].find(title).unwrap();
+        pos += at;
+    }
+    // The plan cards below agree on the order.
+    let plan_start = body.find("<h2>The plan</h2>").unwrap();
+    let plan_end = body[plan_start..].find("</section>").unwrap() + plan_start;
+    let plan = &body[plan_start..plan_end];
+    let mut pos = 0;
+    for title in titles {
+        let at = plan[pos..].find(title).unwrap();
+        pos += at;
+    }
+}
+
+#[tokio::test]
+async fn today_strip_renders_without_availability_or_baseline() {
+    let (r, app) = test_app();
+    let roma = seed_audition(&app, "Roma", "2027-01-10", 4);
+    let pid = seed_piece(&app, "Haydn", "Concerto", "solo", 1);
+    link(&app, pid, roma);
+    let resp = r.clone().oneshot(req("GET", "/")).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let body = body_string(resp).await;
+    assert!(body.contains("What to study today"), "strip heading");
+    assert!(body.contains("strip-card"), "strip renders");
+    assert!(
+        body.contains("<details><summary>Generate study plan</summary>"),
+        "generator collapsed"
+    );
+    assert!(!body.contains("<details open"), "nothing starts open");
+    assert!(
+        !body.contains("plan-card"),
+        "no plan while the baseline is open"
+    );
+}
+
+#[tokio::test]
+async fn today_generator_and_manual_share_one_panel_without_availability() {
+    let (r, app) = test_app();
+    let roma = seed_audition(&app, "Roma", "2027-01-10", 4);
+    let pid = seed_piece(&app, "Haydn", "Concerto", "solo", 1);
+    link(&app, pid, roma);
+    let resp = r.clone().oneshot(req("GET", "/")).await.unwrap();
+    let body = body_string(resp).await;
+    let generator = body.find("Generate study plan").unwrap();
+    let manual = body.find("Log a session by hand").unwrap();
+    assert!(generator < manual, "generator before manual log");
+    assert!(
+        !body[generator..manual].contains("</section>"),
+        "both details sit in one panel"
+    );
+    assert!(!body.contains("<details open"), "both start collapsed");
+}
+
+#[tokio::test]
+async fn today_manual_joins_availability_panel_with_availability() {
+    let (r, app) = test_app();
+    let today = today();
+    let roma = seed_audition(&app, "Roma", "2027-01-10", 4);
+    let pid = seed_piece(&app, "Haydn", "Concerto", "solo", 1);
+    link(&app, pid, roma);
+    {
+        let db = app.db.lock().unwrap();
+        db.execute(
+            "INSERT INTO availability (date, start_min, end_min, kind) VALUES (?1, 0, 1439, 'free')",
+            rusqlite::params![today],
+        )
+        .unwrap();
+    }
+    declare_all_baselines(&app);
+    let resp = r.clone().oneshot(req("GET", "/")).await.unwrap();
+    let body = body_string(resp).await;
+    assert_eq!(
+        body.matches("Log a session by hand").count(),
+        1,
+        "one manual log, inside the availability panel"
+    );
+    let add = body.find("Add a window").unwrap();
+    let manual = body.find("Log a session by hand").unwrap();
+    assert!(add < manual, "add-window before manual log");
+    assert!(
+        !body[add..manual].contains("</section>"),
+        "both details sit in one panel"
+    );
+    assert!(!body.contains("<details open"), "both start collapsed");
+}
+
+#[tokio::test]
+async fn today_strip_drops_practiced_piece() {
+    let (r, app) = test_app();
+    let today = today();
+    let roma = seed_audition(&app, "Roma", "2027-01-10", 4);
+    let rested = seed_piece(&app, "Bach", "Suite", "solo", 1);
+    let fresh = seed_piece(&app, "Haydn", "Concerto", "solo", 1);
+    link(&app, rested, roma);
+    link(&app, fresh, roma);
+    seed_session(&app, &days_ago(3), rested, 20, 3, "");
+    {
+        let db = app.db.lock().unwrap();
+        db.execute(
+            "INSERT INTO availability (date, start_min, end_min, kind) VALUES (?1, 0, 1439, 'free')",
+            rusqlite::params![today],
+        )
+        .unwrap();
+    }
+    declare_all_baselines(&app);
+    let first = r.clone().oneshot(req("GET", "/")).await.unwrap();
+    let before_body = body_string(first).await;
+    let before = strip_section(&before_body);
+    assert!(
+        before.find("Haydn — Concerto").unwrap() < before.find("Bach — Suite").unwrap(),
+        "never practiced ranks first"
+    );
+    // A session today drops the piece below the rested one,
+    // with no marker: only the rank moves.
+    seed_session(&app, &today, fresh, 20, 3, "");
+    let second = r.clone().oneshot(req("GET", "/")).await.unwrap();
+    let after_body = body_string(second).await;
+    let after = strip_section(&after_body);
+    assert!(
+        after.find("Bach — Suite").unwrap() < after.find("Haydn — Concerto").unwrap(),
+        "practiced piece ranks lower"
+    );
+    assert!(!after.contains("badge done"), "no done marker on the strip");
 }
 
 #[tokio::test]

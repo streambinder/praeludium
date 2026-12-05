@@ -460,6 +460,22 @@ h2 {
   overflow: hidden;
 }
 
+/* The ranked strip on the home page: one row of compact cards,
+  scrolled sideways. Cards keep a fixed width so the row scrolls
+  instead of wrapping. */
+.strip {
+  display: flex;
+  gap: 0.9rem;
+  overflow-x: auto;
+  padding-bottom: 0.4rem;
+  scrollbar-width: thin;
+}
+
+.strip-card {
+  flex: 0 0 17rem;
+  margin-bottom: 0;
+}
+
 .done-card,
 .skipped-card {
   background: #e8e8e5;

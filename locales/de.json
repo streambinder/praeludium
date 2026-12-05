@@ -278,6 +278,7 @@
   "today.done_skipped": "Erledigt und übersprungen",
   "today.empty_plan_post": ".",
   "today.empty_plan_pre": "Kein Stück im heutigen Plan: Probespiele vergangen, oder die heutige Übungszeit ist bereits aufgebraucht. Siehe ",
+  "today.generate_plan": "Lernplan erstellen",
   "today.in_plan": "Stücke im Plan",
   "today.intro": "Sagen Sie mir, wann Sie üben können: Fügen Sie Ihre Übungsfenster hinzu, und ich baue den Plan für den Tag.",
   "today.log": "Eintragen",
@@ -303,9 +304,9 @@
     "other": "%d übersprungen"
   },
   "today.skipped_plan_badge": "vom Plan übersprungen",
+  "today.study_today": "Was heute üben",
   "today.suggested": "%s vorgeschlagen",
   "today.to_declare": "Zu erklären",
-  "today.what": "Was üben Sie heute?",
   "today.why": "Warum heute? Punktzahl %s",
   "today.x_of_y": "%d von %d"
 }

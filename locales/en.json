@@ -278,6 +278,7 @@
   "today.done_skipped": "Done and skipped",
   "today.empty_plan_post": ".",
   "today.empty_plan_pre": "No piece in today's plan: auditions past, or today's study time is already used up. See ",
+  "today.generate_plan": "Generate study plan",
   "today.in_plan": "pieces in plan",
   "today.intro": "Tell me when you can practise: add your study windows and I will build the plan for the day.",
   "today.log": "Log",
@@ -303,9 +304,9 @@
     "other": "%d skipped"
   },
   "today.skipped_plan_badge": "skipped by the plan",
+  "today.study_today": "What to study today",
   "today.suggested": "%s suggested",
   "today.to_declare": "To declare",
-  "today.what": "What will you study today?",
   "today.why": "Why today? score %s",
   "today.x_of_y": "%d of %d"
 }

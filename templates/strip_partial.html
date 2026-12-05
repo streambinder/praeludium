@@ -1,0 +1,18 @@
+{% if Ranked %}
+<section>
+<div class="section-head"><h2>{{ t("today.study_today") }}</h2><span class="meta">{{ tp("today.plan_meta", Ranked | length) }}</span></div>
+<div class="strip">
+{% for it in Ranked %}
+<article class="card strip-card reveal">
+<div class="card-head">
+{% if it.Pool %}<strong>{% for m in it.Pool %}{% if not loop.first %} · {% endif %}<a class="card-link" href="/diary/piece/{{ m.ID }}">{{ m.Composer }} — {{ m.Work }}</a>{% endfor %}</strong>{% else %}<strong><a class="card-link" href="/diary/piece/{{ it.Piece.ID }}">{{ it.Piece.Composer }} — {{ it.Piece.Work }}</a></strong>{% endif %}
+</div>
+{% if it.Pool %}<div class="meta movement-row"><span class="badge">{{ t("link.optional") }}</span></div>{% else %}<div class="meta movement-row"><span class="badge kind">{{ kindLabel(it.Piece.Kind) }}</span>{% if it.Piece.Movement %}<span>{{ it.Piece.Movement }}</span>{% endif %}</div>{% endif %}
+{% if it.Segments %}<div class="meta">{{ t("segment.parts") }}: {% for seg in it.Segments %}{% if not loop.first %}, {% endif %}{{ seg.Label }}{% endfor %}</div>{% endif %}
+{% if it.Upcoming %}<div class="chips">{% for c in it.Upcoming %}<span class="chip">{{ c.Name }}<span class="prep-pin" tabindex="0" aria-label="{{ t("prep.label", pct(c.Prep)) }}"><span class="prep-dot lv{{ c.Level }}"></span><span class="pin-tip" aria-hidden="true">{{ t("prep.label", pct(c.Prep)) }}</span></span></span>{% endfor %}</div>{% endif %}
+<div class="meta">{{ t("today.why", f1(it.Score)) }}</div>
+</article>
+{% endfor %}
+</div>
+</section>
+{% endif %}
