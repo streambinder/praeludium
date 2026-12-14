@@ -94,7 +94,7 @@ clarification, plan, tasks, analysis, implementation, convergence.
 The specification describes the next change, never the whole system
 retroactively. Completed feature directories stay as immutable
 historical records. A significant decision goes to the decision
-register under `.specify/memory/decisions/`, in MADR format, one file
+register under `.github/.specify/memory/decisions/`, in MADR format, one file
 per decision. An accepted decision is reused; a replaced decision
 stays in the register and names its successor.
 
@@ -125,6 +125,25 @@ without further sources.
   push uses force with an explicit lease that names the remote
   commit. Nobody amends or force-pushes the default branch.
 
+### Spec Kit project root
+
+- The Spec Kit project root is `.github/`. The decision
+  register lives at `.github/.specify/memory/decisions/`.
+- Run CLI commands from inside `.github`, or export
+  `SPECIFY_INIT_DIR=.github`. Run the scripts as
+  `.github/.specify/scripts/bash/...` from the repository
+  root.
+- Set `SPECIFY_FEATURE_DIRECTORY` to a project-root-relative
+  value such as `specs/014-x`, or to an absolute path. Never
+  set it to a repository-root-relative value.
+- The scripts return `.github` as `REPO_ROOT`. The code, the
+  tests, and the Git operations use the repository root.
+  Never run a `cargo` or Git command with `.github` as its
+  working directory on the strength of `REPO_ROOT` alone.
+- Never run `specify init --here` from the repository root:
+  it recreates a blank root `.specify/`. Refresh the
+  scaffolding only from inside `.github`.
+
 ### Text and formatting
 
 - Prettier formats every authored Markdown file. The author runs
@@ -148,4 +167,4 @@ review checks compliance with this constitution. A rule that proves
 wrong is amended through a recorded decision; the rule is never
 silently ignored.
 
-**Version**: 1.1.0 | **Ratified**: 2026-10-20 | **Last Amended**: 2026-10-29
+**Version**: 1.2.0 | **Ratified**: 2026-10-20 | **Last Amended**: 2026-12-14
