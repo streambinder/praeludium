@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-14
 
-**Status**: Ratified by the repository owner on 2026-12-14. Condition verified: FR-1, FR-2 and FR-14 place every Spec Kit artifact under `.github/`.
+**Status**: Complete
 
 **Input**: User description: «Sì, pilota su praeludium con
 .github come root Spec Kit: indagine e spec in bozza per la mia
