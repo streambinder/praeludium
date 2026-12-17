@@ -7,19 +7,19 @@ description = "Opinionated daily practice diary for orchestral audition preparat
 
 [dependencies]
 axum = { version = "=0.8.9", features = ["multipart"] }
-chrono = "=0.4.45"
+chrono = "=0.4.46"
 chrono-tz = "=0.10.4"
 form_urlencoded = "=1.2.3"
 minijinja = { version = "=3.1.0", features = ["json", "serde"] }
-rand = "=0.10.4"
-rusqlite = { version = "=0.43.0", features = ["bundled"] }
+rand = "=0.10.5"
+rusqlite = { version = "=0.44.0", features = ["bundled"] }
 rust-embed = "=8.14.0"
-serde = { version = "=1.0.229", features = ["derive"] }
-serde_json = "=1.0.154"
+serde = { version = "=1.0.230", features = ["derive"] }
+serde_json = "=1.0.157"
 tokio = { version = "=1.54.1", features = ["macros", "rt-multi-thread", "signal", "time"] }
 
 [dev-dependencies]
-rusqlite = "=0.43.0"
+rusqlite = "=0.44.0"
 tower = { version = "=0.5.3", features = ["util"] }
 
 [profile.release]
