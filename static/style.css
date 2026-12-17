@@ -488,11 +488,12 @@ h2 {
 /* The strip navigation buttons: small circles overlaid on the
   strip edges, shown only while there is room to scroll that way.
   They sit above the fade and never cover a card click while
-  hidden. */
+  hidden. z-index 10 puts them above the prep pins (2) while
+  staying below the pin tooltips (40) and the sticky header (20). */
 .strip-nav {
   position: absolute;
   top: 50%;
-  z-index: 2;
+  z-index: 10;
   display: none;
   width: 2.25rem;
   height: 2.25rem;
