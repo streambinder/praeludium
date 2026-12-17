@@ -305,6 +305,8 @@
   },
   "today.skipped_plan_badge": "vom Plan übersprungen",
   "today.study_today": "Was heute üben",
+  "today.strip_prev": "Nach links scrollen",
+  "today.strip_next": "Nach rechts scrollen",
   "today.suggested": "%s vorgeschlagen",
   "today.to_declare": "Zu erklären",
   "today.why": "Warum heute? Punktzahl %s",

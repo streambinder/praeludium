@@ -1319,6 +1319,58 @@ async fn today_strip_matches_build_plan_order_and_count() {
 }
 
 #[tokio::test]
+async fn today_strip_has_scroll_buttons_and_fixed_links() {
+    let (r, app) = test_app();
+    let today = today();
+    let roma = seed_audition(&app, "Roma", "2027-01-10", 4);
+    let never = seed_piece(&app, "Haydn", "Concerto", "solo", 1);
+    let three_days = seed_piece(&app, "Bach", "Suite", "solo", 1);
+    let yesterday = seed_piece(&app, "Mozart", "Sonata", "solo", 1);
+    for pid in [never, three_days, yesterday] {
+        link(&app, pid, roma);
+    }
+    seed_session(&app, &days_ago(3), three_days, 20, 3, "");
+    seed_session(&app, &days_ago(1), yesterday, 20, 3, "");
+    {
+        let db = app.db.lock().unwrap();
+        db.execute(
+            "INSERT INTO availability (date, start_min, end_min, kind) VALUES (?1, 0, 1439, 'free')",
+            rusqlite::params![today],
+        )
+        .unwrap();
+    }
+    declare_all_baselines(&app);
+    let resp = r.clone().oneshot(req("GET", "/")).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let body = body_string(resp).await;
+    // The buttons sit in the strip wrapper, with localized labels.
+    assert!(
+        body.contains(
+            "<button type=\"button\" class=\"strip-nav strip-prev\" aria-label=\"Scroll left\">"
+        ),
+        "previous button with its label"
+    );
+    assert!(
+        body.contains(
+            "<button type=\"button\" class=\"strip-nav strip-next\" aria-label=\"Scroll right\">"
+        ),
+        "next button with its label"
+    );
+    // No strip card link is natively draggable: a drag on a card
+    // scrolls the strip instead of dragging the link.
+    let strip = strip_section(&body);
+    assert_eq!(
+        strip.matches("draggable=\"false\"").count(),
+        3,
+        "every strip card link is fixed"
+    );
+    // The script toggles the previous button and moves the strip
+    // by one visible width on a button click.
+    assert!(body.contains("has-prev"), "previous-button toggle");
+    assert!(body.contains("scrollTo"), "button scroll handler");
+}
+
+#[tokio::test]
 async fn today_baseline_keeps_enrolled_only_and_one_per_cluster() {
     let (r, app) = test_app();
     let roma = seed_audition(&app, "Roma", "2027-01-10", 4);
