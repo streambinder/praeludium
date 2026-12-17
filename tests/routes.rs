@@ -1404,6 +1404,10 @@ fn strip_left_fade_appears_when_scrolled_right() {
         "left fade runs from the left edge"
     );
     assert!(
+        block.contains("z-index: 1"),
+        "left fade sits above the opaque cards"
+    );
+    assert!(
         css.contains(".strip-wrap.has-prev::before"),
         "left fade shows while scrolled right"
     );
