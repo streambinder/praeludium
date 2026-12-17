@@ -30,11 +30,11 @@
 
 ## Phase 3: Deploy and verify
 
-- [ ] T009 Push, one PR, one signed commit, CI green on the exact
+- [x] T009 Push, one PR, one signed commit, CI green on the exact
       head
-- [ ] T010 Merge (user go-ahead), master run green (lint, rust,
+- [x] T010 Merge (user go-ahead), master run green (lint, rust,
       Docker, deploy with DB backup)
-- [ ] T011 Verify live SC-1 to SC-5 (drag on a card, button
+- [x] T011 Verify live SC-1 to SC-5 (drag on a card, button
       visibility and clicks, fade, strip count)
-- [ ] T012 Converge 016 (tasks checked, spec Status Complete) and
+- [x] T012 Converge 016 (tasks checked, spec Status Complete) and
       converge 015 (its SC-2 gap is closed here)

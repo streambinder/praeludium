@@ -4,8 +4,7 @@
 
 **Created**: 2026-12-17
 
-**Status**: Ratified 2026-12-17 (Q-1: one visible width; Q-2: smooth,
-instant under `prefers-reduced-motion`)
+**Status**: Complete
 
 **Input**: User description: «OK funziona, unica cosa è che se trascino una delle card, invece che uno degli spazi tra le card, mi trascina il link della card, quindi la lista non scorre. se invece trascino lo spazio tra le card funziona. aggiungi un pulsante < e > per andare a destra e sinistra se c'è ancora da andare a destra e sinistra.»
 
