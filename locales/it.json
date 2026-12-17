@@ -305,6 +305,8 @@
   },
   "today.skipped_plan_badge": "saltato dal piano",
   "today.study_today": "Cosa studiare oggi",
+  "today.strip_prev": "Scorri a sinistra",
+  "today.strip_next": "Scorri a destra",
   "today.suggested": "%s suggeriti",
   "today.to_declare": "Da dichiarare",
   "today.why": "Perché oggi? punteggio %s",

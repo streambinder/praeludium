@@ -485,6 +485,48 @@ h2 {
   opacity: 1;
 }
 
+/* The strip navigation buttons: small circles overlaid on the
+  strip edges, shown only while there is room to scroll that way.
+  They sit above the fade and never cover a card click while
+  hidden. */
+.strip-nav {
+  position: absolute;
+  top: 50%;
+  z-index: 2;
+  display: none;
+  width: 2.25rem;
+  height: 2.25rem;
+  min-height: 0;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  background: var(--card);
+  color: var(--ink-soft);
+  font-size: 1.25rem;
+  line-height: 1;
+  cursor: pointer;
+  box-shadow: 0 1px 4px rgb(33 28 21 / 15%);
+  transform: translateY(-50%);
+}
+
+.strip-nav:hover {
+  transform: translateY(-50%);
+  box-shadow: 0 1px 6px rgb(33 28 21 / 25%);
+}
+
+.strip-prev {
+  left: 0.25rem;
+}
+
+.strip-next {
+  right: 0.25rem;
+}
+
+.strip-wrap.has-prev .strip-prev,
+.strip-wrap.has-more .strip-next {
+  display: inline-flex;
+}
+
 .strip {
   display: flex;
   gap: 0.9rem;

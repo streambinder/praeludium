@@ -2,11 +2,13 @@
 <section>
 <div class="section-head"><h2>{{ t("today.study_today") }}</h2><span class="meta">{{ tp("today.plan_meta", Ranked | length) }}</span></div>
 <div class="strip-wrap">
+<button type="button" class="strip-nav strip-prev" aria-label="{{ t("today.strip_prev") }}">&lt;</button>
+<button type="button" class="strip-nav strip-next" aria-label="{{ t("today.strip_next") }}">&gt;</button>
 <div class="strip">
 {% for it in Ranked %}
 <article class="card strip-card reveal">
 <div class="card-head">
-{% if it.Pool %}<strong>{% for m in it.Pool %}{% if not loop.first %} · {% endif %}<a class="card-link" href="/diary/piece/{{ m.ID }}">{{ m.Composer }} — {{ m.Work }}</a>{% endfor %}</strong>{% else %}<strong><a class="card-link" href="/diary/piece/{{ it.Piece.ID }}">{{ it.Piece.Composer }} — {{ it.Piece.Work }}</a></strong>{% endif %}
+{% if it.Pool %}<strong>{% for m in it.Pool %}{% if not loop.first %} · {% endif %}<a class="card-link" draggable="false" href="/diary/piece/{{ m.ID }}">{{ m.Composer }} — {{ m.Work }}</a>{% endfor %}</strong>{% else %}<strong><a class="card-link" draggable="false" href="/diary/piece/{{ it.Piece.ID }}">{{ it.Piece.Composer }} — {{ it.Piece.Work }}</a></strong>{% endif %}
 </div>
 {% if it.Pool %}<div class="meta movement-row"><span class="badge">{{ t("link.optional") }}</span></div>{% else %}<div class="meta movement-row"><span class="badge kind">{{ kindLabel(it.Piece.Kind) }}</span>{% if it.Piece.Movement %}<span>{{ it.Piece.Movement }}</span>{% endif %}</div>{% endif %}
 {% if it.Segments %}<div class="meta">{{ t("segment.parts") }}: {% for seg in it.Segments %}{% if not loop.first %}, {% endif %}{{ seg.Label }}{% endfor %}</div>{% endif %}
@@ -22,14 +24,35 @@
   var wrap = document.querySelector('.strip-wrap');
   var strip = wrap ? wrap.querySelector('.strip') : null;
   if (!wrap || !strip) { return; }
-  // The fade shows while more cards remain to the right.
+  // The fade and the next button show while more cards remain to
+  // the right; the previous button shows once the strip is scrolled.
   function syncFade() {
     var more = strip.scrollWidth - strip.scrollLeft - strip.clientWidth > 4;
     wrap.classList.toggle('has-more', more);
+    wrap.classList.toggle('has-prev', strip.scrollLeft > 4);
   }
   strip.addEventListener('scroll', syncFade, { passive: true });
   window.addEventListener('resize', syncFade);
   syncFade();
+  // The buttons move the strip by one visible width. The scroll is
+  // smooth, instant when the user asks for reduced motion.
+  var reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  function step(dir) {
+    var left = strip.scrollLeft + dir * strip.clientWidth;
+    if (reduceMotion) {
+      strip.scrollLeft = left;
+    } else {
+      strip.scrollTo({ left: left, behavior: 'smooth' });
+    }
+  }
+  var prev = wrap.querySelector('.strip-prev');
+  var next = wrap.querySelector('.strip-next');
+  if (prev) {
+    prev.addEventListener('click', function() { step(-1); });
+  }
+  if (next) {
+    next.addEventListener('click', function() { step(1); });
+  }
   // Mouse drag: pointer events act only for the mouse; touch
   // scrolling stays native. A drag past 6px swallows the click
   // that follows it, so a drag never opens a card.
