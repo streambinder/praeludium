@@ -462,13 +462,43 @@ h2 {
 
 /* The ranked strip on the home page: one row of compact cards,
   scrolled sideways. Cards keep a fixed width so the row scrolls
-  instead of wrapping. */
+  instead of wrapping. The scrollbar is hidden: the fade on the
+  wrapper edge shows that more cards remain. */
+.strip-wrap {
+  position: relative;
+}
+
+.strip-wrap::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 3rem;
+  background: linear-gradient(to right, transparent, var(--bg));
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.2s;
+}
+
+.strip-wrap.has-more::after {
+  opacity: 1;
+}
+
 .strip {
   display: flex;
   gap: 0.9rem;
   overflow-x: auto;
   padding-bottom: 0.4rem;
-  scrollbar-width: thin;
+  scrollbar-width: none;
+}
+
+.strip::-webkit-scrollbar {
+  display: none;
+}
+
+.strip.dragging {
+  user-select: none;
 }
 
 .strip-card {
@@ -1559,6 +1589,10 @@ a:hover {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
+  }
+
+  .strip-wrap::after {
+    transition: none;
   }
 
   .reveal {
