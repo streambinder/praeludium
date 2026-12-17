@@ -1393,6 +1393,64 @@ fn strip_nav_buttons_stack_above_prep_pins() {
 }
 
 #[tokio::test]
+async fn today_done_card_shows_prep_after_practice() {
+    let (r, app) = test_app();
+    let today = today();
+    let roma = seed_audition(&app, "Roma", "2027-01-10", 4);
+    let pid = seed_piece(&app, "Haydn", "Concerto", "solo", 3);
+    link(&app, pid, roma);
+    {
+        let db = app.db.lock().unwrap();
+        db.execute(
+            "INSERT INTO availability (date, start_min, end_min, kind) VALUES (?1, 0, 1439, 'free')",
+            rusqlite::params![today],
+        )
+        .unwrap();
+    }
+    declare_all_baselines(&app);
+    seed_session(&app, &today, pid, 15, 0, "");
+    let resp = r.clone().oneshot(req("GET", "/")).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let body = body_string(resp).await;
+    let done_at = body.find("<h2>Done and skipped</h2>").unwrap();
+    let done = &body[done_at..];
+    assert!(
+        done.contains("Haydn — Concerto"),
+        "practiced piece is in the done section"
+    );
+    assert!(
+        !done.contains("prep-dot lv0"),
+        "done card dots are not zero after practice: {done}"
+    );
+}
+
+#[tokio::test]
+async fn today_extra_done_card_shows_prep_after_practice() {
+    // A piece practiced outside the plan reaches the done section
+    // as an extra done card: its dots must still carry its level.
+    let (r, app) = test_app();
+    let today = today();
+    let roma = seed_audition(&app, "Roma", "2027-01-10", 4);
+    let pid = seed_piece(&app, "Haydn", "Concerto", "solo", 3);
+    link(&app, pid, roma);
+    declare_all_baselines(&app);
+    seed_session(&app, &today, pid, 15, 0, "");
+    let resp = r.clone().oneshot(req("GET", "/")).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let body = body_string(resp).await;
+    let done_at = body.find("<h2>Done and skipped</h2>").unwrap();
+    let done = &body[done_at..];
+    assert!(
+        done.contains("Haydn — Concerto"),
+        "practiced piece is in the done section"
+    );
+    assert!(
+        !done.contains("prep-dot lv0"),
+        "extra done card dots are not zero after practice: {done}"
+    );
+}
+
+#[tokio::test]
 async fn today_baseline_keeps_enrolled_only_and_one_per_cluster() {
     let (r, app) = test_app();
     let roma = seed_audition(&app, "Roma", "2027-01-10", 4);
