@@ -1392,6 +1392,23 @@ fn strip_nav_buttons_stack_above_prep_pins() {
     );
 }
 
+#[test]
+fn strip_left_fade_appears_when_scrolled_right() {
+    let css = std::fs::read_to_string("static/style.css").unwrap();
+    let at = css.find(".strip-wrap::before {").unwrap();
+    let end = css[at..].find('}').unwrap();
+    let block = &css[at..at + end];
+    assert!(block.contains("left: 0"), "left fade sits on the left edge");
+    assert!(
+        block.contains("linear-gradient(to left, transparent, var(--bg))"),
+        "left fade runs from the left edge"
+    );
+    assert!(
+        css.contains(".strip-wrap.has-prev::before"),
+        "left fade shows while scrolled right"
+    );
+}
+
 #[tokio::test]
 async fn today_done_card_shows_prep_after_practice() {
     let (r, app) = test_app();
