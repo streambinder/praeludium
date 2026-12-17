@@ -1398,10 +1398,48 @@ pub fn sort_skipped(entries: &mut [SkippedEntry]) {
 }
 
 /// Split the active pieces into the ones that carry a confidence
-/// rating and the ones still waiting for one.
+/// rating and the ones still waiting for one. Only pieces with at
+/// least one enrolled, future-dated audition link belong to the
+/// baseline, and a piece whose every enrolled link sits inside a
+/// valued choice cluster needs no first assessment of its own:
+/// the cluster already carries a valuation from another member.
+/// A link without a cluster never sits inside a valued cluster,
+/// so a piece with any unclustered enrolled link keeps its card.
+/// The counts keep the invariant that total minus done equals
+/// the cards shown.
 pub fn fill_baseline(data: &mut TodayData, pieces: &[Piece], valued: &HashSet<i64>) {
+    let today = today_str();
+    let mut valued_clusters: HashSet<(i64, String)> = HashSet::new();
+    for p in pieces {
+        if !valued.contains(&p.id) {
+            continue;
+        }
+        for c in &p.auditions {
+            if c.enrolled
+                && c.date >= today
+                && let Some(cluster) = &c.cluster
+            {
+                valued_clusters.insert((c.id, cluster.clone()));
+            }
+        }
+    }
     for p in pieces {
         if !p.has_active {
+            continue;
+        }
+        let enrolled: Vec<&Audition> = p
+            .auditions
+            .iter()
+            .filter(|c| c.enrolled && c.date >= today)
+            .collect();
+        if enrolled.is_empty() {
+            continue;
+        }
+        let covered = enrolled.iter().all(|c| match &c.cluster {
+            Some(cluster) => valued_clusters.contains(&(c.id, cluster.clone())),
+            None => false,
+        });
+        if covered {
             continue;
         }
         data.baseline_total += 1;
@@ -4647,11 +4685,13 @@ mod tests {
             Piece {
                 id: 1,
                 has_active: true,
+                auditions: vec![aud_link(10, true, "2099-01-01", None)],
                 ..Default::default()
             },
             Piece {
                 id: 2,
                 has_active: true,
+                auditions: vec![aud_link(10, true, "2099-01-01", None)],
                 ..Default::default()
             },
             Piece {
@@ -4684,6 +4724,73 @@ mod tests {
         sort_skipped(&mut entries);
         assert!(!entries[0].auto);
         assert!(entries[1].auto);
+    }
+
+    /// One audition link for a baseline fixture.
+    fn aud_link(id: i64, enrolled: bool, date: &str, cluster: Option<&str>) -> Audition {
+        Audition {
+            id,
+            date: date.to_string(),
+            enrolled,
+            cluster: cluster.map(str::to_string),
+            ..Default::default()
+        }
+    }
+
+    /// One active piece for a baseline fixture.
+    fn baseline_piece(id: i64, links: Vec<Audition>) -> Piece {
+        Piece {
+            id,
+            has_active: true,
+            auditions: links,
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn baseline_enrolled_and_cluster_filter() {
+        let future = "2099-01-01";
+        let past = "2000-01-01";
+        let pieces = vec![
+            // Only non-enrolled future links: excluded.
+            baseline_piece(1, vec![aud_link(10, false, future, None)]),
+            // Enrolled future link, no cluster: kept.
+            baseline_piece(2, vec![aud_link(10, true, future, None)]),
+            // Every enrolled link in a valued cluster: excluded.
+            baseline_piece(3, vec![aud_link(11, true, future, Some("k1"))]),
+            // The valued member of that cluster: excluded with it.
+            baseline_piece(4, vec![aud_link(11, true, future, Some("k1"))]),
+            // One link in the valued cluster, one mandatory link
+            // elsewhere: kept.
+            baseline_piece(
+                5,
+                vec![
+                    aud_link(11, true, future, Some("k1")),
+                    aud_link(12, true, future, None),
+                ],
+            ),
+            // No member of this cluster is valued: both appear.
+            baseline_piece(6, vec![aud_link(13, true, future, Some("k2"))]),
+            baseline_piece(7, vec![aud_link(13, true, future, Some("k2"))]),
+            // Past enrolled link plus future non-enrolled link:
+            // only future links count, so excluded.
+            baseline_piece(
+                8,
+                vec![
+                    aud_link(10, true, past, None),
+                    aud_link(10, false, future, None),
+                ],
+            ),
+            // Valued, with an unclustered enrolled link: counted done.
+            baseline_piece(9, vec![aud_link(10, true, future, None)]),
+        ];
+        let valued: HashSet<i64> = [4, 9].into_iter().collect();
+        let mut data = TodayData::default();
+        fill_baseline(&mut data, &pieces, &valued);
+        assert_eq!(data.baseline_total, 5);
+        assert_eq!(data.baseline_done, 1);
+        let ids: Vec<i64> = data.baseline.iter().map(|p| p.id).collect();
+        assert_eq!(ids, vec![2, 5, 6, 7]);
     }
 
     #[test]
