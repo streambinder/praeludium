@@ -164,9 +164,23 @@ fn days_ago(n: i64) -> String {
         .to_string()
 }
 
+/// A date n days after today, as YYYY-MM-DD.
+fn days_ahead(n: i64) -> String {
+    (chrono::Local::now() + chrono::Duration::days(n))
+        .format("%Y-%m-%d")
+        .to_string()
+}
+
 /// The ranked strip section of a rendered home page.
 fn strip_section(body: &str) -> &str {
     let start = body.find("<div class=\"strip\">").unwrap();
+    let end = body[start..].find("</section>").unwrap() + start;
+    &body[start..end]
+}
+
+/// The "Da dove parti?" baseline section of a rendered home page.
+fn baseline_section(body: &str) -> &str {
+    let start = body.find("<section id=\"baseline\"").unwrap();
     let end = body[start..].find("</section>").unwrap() + start;
     &body[start..end]
 }
@@ -1277,6 +1291,10 @@ async fn today_strip_matches_build_plan_order_and_count() {
     let resp = r.clone().oneshot(req("GET", "/")).await.unwrap();
     assert_eq!(resp.status(), StatusCode::OK);
     let body = body_string(resp).await;
+    assert!(
+        body.contains("<div class=\"strip-wrap\">"),
+        "strip sits in its fade wrapper"
+    );
     let strip = strip_section(&body);
     assert_eq!(
         strip.matches("strip-card").count(),
@@ -1298,6 +1316,36 @@ async fn today_strip_matches_build_plan_order_and_count() {
         let at = plan[pos..].find(title).unwrap();
         pos += at;
     }
+}
+
+#[tokio::test]
+async fn today_baseline_keeps_enrolled_only_and_one_per_cluster() {
+    let (r, app) = test_app();
+    let roma = seed_audition(&app, "Roma", "2027-01-10", 4);
+    let fenice = seed_open_audition(&app, "Fenice", "2027-02-01", 3);
+    let fenice_only = seed_piece(&app, "Mozart", "Sinfonia n. 40", "excerpt", 2);
+    link(&app, fenice_only, fenice);
+    let kept = seed_piece(&app, "Bach", "Suite", "solo", 2);
+    link(&app, kept, roma);
+    let piatti_first = seed_piece(&app, "Piatti", "Capriccio n. 6", "solo", 3);
+    link_choice(&app, piatti_first, roma, "piatti");
+    let piatti_sibling = seed_piece(&app, "Piatti", "Capriccio n. 3", "solo", 3);
+    link_choice(&app, piatti_sibling, roma, "piatti");
+    seed_session(&app, "2026-10-20", piatti_first, 0, 3, "baseline");
+    let resp = r.clone().oneshot(req("GET", "/")).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let body = body_string(resp).await;
+    let baseline = baseline_section(&body);
+    assert!(baseline.contains("Bach — Suite"), "enrolled piece stays");
+    assert!(!baseline.contains("Mozart"), "Fenice-only piece is absent");
+    assert!(
+        !baseline.contains("Capriccio n. 3"),
+        "valued-cluster sibling is absent"
+    );
+    assert!(
+        !baseline.contains("Capriccio n. 6"),
+        "valued member needs no card"
+    );
 }
 
 #[tokio::test]
@@ -2128,20 +2176,61 @@ async fn enrollment_toggle_round_trips_and_past_sorts_last() {
     assert!(!body.contains("/enrollment"));
 }
 
+/// A future enrolled audition shaped like the San Carlo
+/// call: ten mandatory singles, a Haydn choice whose
+/// D-major member is mandatory elsewhere, and a concerto
+/// choice whose Dvořák member is mandatory elsewhere.
+/// Returns the audition id and the choice piece ids in
+/// order: Haydn D, Haydn C, Dvořák, Schumann, Elgar.
+fn seed_two_choice_audition(app: &App) -> (i64, [i64; 5]) {
+    let aid = seed_audition(app, "San Carlo", &days_ahead(30), 4);
+    let other = seed_open_audition(app, "Other", &days_ahead(60), 3);
+    for (composer, work, kind, difficulty) in [
+        ("Beethoven", "Sinfonia n. 5", "excerpt", 4),
+        ("Beethoven", "Sinfonia n. 5", "excerpt", 2),
+        ("Beethoven", "Sinfonia n. 7", "excerpt", 3),
+        ("Brahms", "Sinfonia n. 2", "excerpt", 4),
+        (
+            "Mendelssohn",
+            "Sogno di una notte di mezza estate",
+            "excerpt",
+            4,
+        ),
+        ("Čajkovskij", "Sinfonia n. 6", "excerpt", 3),
+        ("Verdi", "Messa da Requiem", "excerpt", 5),
+        ("Verdi", "I vespri siciliani", "excerpt", 3),
+        ("Verdi", "Aida", "excerpt", 4),
+        ("Prokofiev", "Romeo e Giulietta op. 64", "excerpt", 5),
+    ] {
+        let pid = seed_piece(app, composer, work, kind, difficulty);
+        link(app, pid, aid);
+    }
+    let haydn_d = seed_piece(app, "Haydn", "Concerto in Re maggiore", "excerpt", 5);
+    let haydn_c = seed_piece(app, "Haydn", "Concerto in Do maggiore", "solo", 3);
+    let dvorak = seed_piece(app, "Dvořák", "Concerto op. 104", "solo", 3);
+    let schumann = seed_piece(app, "Schumann", "Concerto", "solo", 3);
+    let elgar = seed_piece(app, "Elgar", "Concerto", "solo", 3);
+    link_choice(app, haydn_d, aid, "haydn");
+    link_choice(app, haydn_c, aid, "haydn");
+    link_choice(app, dvorak, aid, "concerto");
+    link_choice(app, schumann, aid, "concerto");
+    link_choice(app, elgar, aid, "concerto");
+    // The D-major Haydn and the Dvořák are mandatory at
+    // another audition, so they never pool.
+    link(app, haydn_d, other);
+    link(app, dvorak, other);
+    (aid, [haydn_d, haydn_c, dvorak, schumann, elgar])
+}
+
 #[tokio::test]
 async fn seeded_pieces_keep_links_and_plan_follows_enrollment() {
     let (r, app) = test_app();
-    {
-        let mut db = app.db.lock().unwrap();
-        praeludium::seed::apply_seed(&mut db, &praeludium::seed_data::SEED).unwrap();
-    }
-    // Enroll in San Carlo (seed id 3) so its pieces reach the plan.
-    let resp = r
-        .clone()
-        .oneshot(form_req("/auditions/3/enrollment", ""))
-        .await
-        .unwrap();
-    assert_eq!(resp.status(), StatusCode::SEE_OTHER);
+    let (_aid, [haydn_d, haydn_c, dvorak, schumann, elgar]) = seed_two_choice_audition(&app);
+    // Mahler 2 is required only by an audition nobody
+    // enrolled in, so it stays out of the plan.
+    let unenrolled = seed_open_audition(&app, "Unenrolled", &days_ahead(60), 3);
+    let mahler = seed_piece(&app, "Mahler", "Sinfonia n. 2", "excerpt", 2);
+    link(&app, mahler, unenrolled);
     // The pieces list shows the four former archived pieces with
     // their audition chips and no archived filter.
     let resp = r.clone().oneshot(req("GET", "/pieces")).await.unwrap();
@@ -2167,13 +2256,15 @@ async fn seeded_pieces_keep_links_and_plan_follows_enrollment() {
     assert_eq!(pools.len(), 1, "one pool item for the concerto choice");
     let mut members: Vec<i64> = pools[0].pool.iter().map(|p| p.id).collect();
     members.sort_unstable();
-    assert_eq!(members, vec![29, 30], "pool members");
+    let mut expected = vec![schumann, elgar];
+    expected.sort_unstable();
+    assert_eq!(members, expected, "pool members");
     let ids: Vec<i64> = items.iter().map(|it| it.piece.id).collect();
-    assert!(!ids.contains(&29), "no single item for a pool member");
-    assert!(ids.contains(&27), "Haydn C major keeps a single item");
-    assert!(ids.contains(&25), "Haydn D major keeps a single item");
-    assert!(ids.contains(&28), "Dvorak keeps a single item");
-    assert!(!ids.contains(&21), "plan holds no Mahler 2");
+    assert!(!ids.contains(&schumann), "no single item for a pool member");
+    assert!(ids.contains(&haydn_c), "Haydn C major keeps a single item");
+    assert!(ids.contains(&haydn_d), "Haydn D major keeps a single item");
+    assert!(ids.contains(&dvorak), "Dvorak keeps a single item");
+    assert!(!ids.contains(&mahler), "plan holds no Mahler 2");
 }
 
 #[tokio::test]
@@ -2324,17 +2415,7 @@ async fn catalog_audit_seed_matches_calls() {
 #[tokio::test]
 async fn san_carlo_two_choice_clusters() {
     let (r, app) = test_app();
-    {
-        let mut db = app.db.lock().unwrap();
-        praeludium::seed::apply_seed(&mut db, &praeludium::seed_data::SEED).unwrap();
-    }
-    // Enroll in San Carlo so its pieces reach the plan.
-    let resp = r
-        .clone()
-        .oneshot(form_req("/auditions/3/enrollment", ""))
-        .await
-        .unwrap();
-    assert_eq!(resp.status(), StatusCode::SEE_OTHER);
+    let (aid, [haydn_d, haydn_c, dvorak, schumann, elgar]) = seed_two_choice_audition(&app);
     // The plan holds one pool item, for the concerto choice,
     // with its pool-only members; the Haydn choice has one
     // eligible member and forms no pool card.
@@ -2343,19 +2424,21 @@ async fn san_carlo_two_choice_clusters() {
     assert_eq!(pools.len(), 1, "one pool item for the concerto choice");
     let mut members: Vec<i64> = pools[0].pool.iter().map(|p| p.id).collect();
     members.sort_unstable();
-    assert_eq!(
-        members,
-        vec![29, 30],
-        "pool members are the pool-only pieces"
-    );
+    let mut expected = vec![schumann, elgar];
+    expected.sort_unstable();
+    assert_eq!(members, expected, "pool members are the pool-only pieces");
     let ids: Vec<i64> = items.iter().map(|it| it.piece.id).collect();
-    assert!(ids.contains(&25), "Haydn D major keeps a single item");
-    assert!(ids.contains(&27), "Haydn C major keeps a single item");
-    assert!(ids.contains(&28), "Dvorak keeps a single item");
+    assert!(ids.contains(&haydn_d), "Haydn D major keeps a single item");
+    assert!(ids.contains(&haydn_c), "Haydn C major keeps a single item");
+    assert!(ids.contains(&dvorak), "Dvorak keeps a single item");
     // The detail page carries two composite cards, one per
     // choice, five subcards in total, ten single cards, and
     // no round badge.
-    let resp = r.clone().oneshot(req("GET", "/auditions/3")).await.unwrap();
+    let resp = r
+        .clone()
+        .oneshot(req("GET", &format!("/auditions/{aid}")))
+        .await
+        .unwrap();
     assert_eq!(resp.status(), StatusCode::OK);
     let body = body_string(resp).await;
     assert_eq!(
@@ -2404,17 +2487,67 @@ async fn san_carlo_two_choice_clusters() {
 #[tokio::test]
 async fn santa_cecilia_piatti_cluster() {
     let (r, app) = test_app();
-    {
-        let mut db = app.db.lock().unwrap();
-        praeludium::seed::apply_seed(&mut db, &praeludium::seed_data::SEED).unwrap();
+    // A future enrolled audition shaped like the Santa
+    // Cecilia call: sixteen mandatory singles and the
+    // Piatti choice of four Capriccios.
+    let aid = seed_audition(&app, "Santa Cecilia", &days_ahead(30), 5);
+    for (composer, work, kind, difficulty) in [
+        ("Beethoven", "Sinfonia n. 5", "excerpt", 4),
+        ("Beethoven", "Sinfonia n. 5", "excerpt", 2),
+        ("Brahms", "Sinfonia n. 2", "excerpt", 4),
+        ("Mendelssohn", "Sinfonia n. 4 «Italiana»", "excerpt", 4),
+        ("Mendelssohn", "Sinfonia n. 4 «Italiana»", "excerpt", 4),
+        ("Čajkovskij", "Sinfonia n. 6", "excerpt", 3),
+        ("Čajkovskij", "Sinfonia n. 4", "excerpt", 3),
+        ("Verdi", "Messa da Requiem", "excerpt", 5),
+        ("Strauss", "Don Juan", "excerpt", 5),
+        ("Šostakovič", "Sinfonia n. 5", "excerpt", 3),
+        ("Haydn", "Concerto in Re maggiore", "excerpt", 5),
+        (
+            "Hindemith",
+            "Sonata per violoncello solo op. 25 n. 3",
+            "solo",
+            3,
+        ),
+        (
+            "Hindemith",
+            "Sonata per violoncello solo op. 25 n. 3",
+            "solo",
+            3,
+        ),
+        (
+            "Hindemith",
+            "Sonata per violoncello solo op. 25 n. 3",
+            "solo",
+            3,
+        ),
+        (
+            "Hindemith",
+            "Sonata per violoncello solo op. 25 n. 3",
+            "solo",
+            3,
+        ),
+        (
+            "Hindemith",
+            "Sonata per violoncello solo op. 25 n. 3",
+            "solo",
+            3,
+        ),
+    ] {
+        let pid = seed_piece(&app, composer, work, kind, difficulty);
+        link(&app, pid, aid);
     }
-    // Enroll in Santa Cecilia so its pieces reach the plan.
-    let resp = r
-        .clone()
-        .oneshot(form_req("/auditions/1/enrollment", ""))
-        .await
-        .unwrap();
-    assert_eq!(resp.status(), StatusCode::SEE_OTHER);
+    let mut capriccios = Vec::new();
+    for work in [
+        "Capriccio n. 6 (op. 25)",
+        "Capriccio n. 3 (op. 25)",
+        "Capriccio n. 10 (op. 25)",
+        "Capriccio n. 12 (op. 25)",
+    ] {
+        let pid = seed_piece(&app, "Piatti", work, "solo", 4);
+        link_choice(&app, pid, aid, "piatti");
+        capriccios.push(pid);
+    }
     // The plan holds one pool item, for the Piatti choice,
     // with its four pool-only members.
     let items = app.build_plan(&today()).unwrap();
@@ -2422,14 +2555,15 @@ async fn santa_cecilia_piatti_cluster() {
     assert_eq!(pools.len(), 1, "one pool item for the Piatti choice");
     let mut members: Vec<i64> = pools[0].pool.iter().map(|p| p.id).collect();
     members.sort_unstable();
-    assert_eq!(
-        members,
-        vec![34, 50, 51, 52],
-        "pool members are the four Capriccios"
-    );
+    capriccios.sort_unstable();
+    assert_eq!(members, capriccios, "pool members are the four Capriccios");
     // The detail page carries one composite card with four
     // subcards, sixteen single cards, and four optional badges.
-    let resp = r.clone().oneshot(req("GET", "/auditions/1")).await.unwrap();
+    let resp = r
+        .clone()
+        .oneshot(req("GET", &format!("/auditions/{aid}")))
+        .await
+        .unwrap();
     assert_eq!(resp.status(), StatusCode::OK);
     let body = body_string(resp).await;
     assert_eq!(
