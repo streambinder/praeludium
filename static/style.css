@@ -485,6 +485,26 @@ h2 {
   opacity: 1;
 }
 
+/* The left fade mirrors the right one: it appears only once the
+  strip has scrolled right, when there is content hidden on the
+  left. The script already toggles has-prev for the prev button. */
+.strip-wrap::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  bottom: 0;
+  width: 3rem;
+  background: linear-gradient(to left, transparent, var(--bg));
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.2s;
+}
+
+.strip-wrap.has-prev::before {
+  opacity: 1;
+}
+
 /* The strip navigation buttons: small circles overlaid on the
   strip edges, shown only while there is room to scroll that way.
   They sit above the fade and never cover a card click while
@@ -1634,7 +1654,8 @@ a:hover {
     transition-duration: 0.01ms !important;
   }
 
-  .strip-wrap::after {
+  .strip-wrap::after,
+  .strip-wrap::before {
     transition: none;
   }
 
