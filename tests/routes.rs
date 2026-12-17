@@ -1370,6 +1370,28 @@ async fn today_strip_has_scroll_buttons_and_fixed_links() {
     assert!(body.contains("scrollTo"), "button scroll handler");
 }
 
+// The z-index of a rule block in the served stylesheet.
+fn rule_z_index(css: &str, selector: &str) -> Option<u32> {
+    let start = css.find(selector)?;
+    let after = &css[start..];
+    let end = after.find('}')?;
+    let block = &after[..end];
+    let at = block.find("z-index:")?;
+    let rest = block[at + "z-index:".len()..].trim_start();
+    rest.split(';').next()?.trim().parse().ok()
+}
+
+#[test]
+fn strip_nav_buttons_stack_above_prep_pins() {
+    let css = std::fs::read_to_string("static/style.css").unwrap();
+    let nav = rule_z_index(&css, ".strip-nav {").unwrap();
+    let pin = rule_z_index(&css, ".card .prep-pin {").unwrap();
+    assert!(
+        nav > pin,
+        "strip buttons ({nav}) must sit above prep pins ({pin})"
+    );
+}
+
 #[tokio::test]
 async fn today_baseline_keeps_enrolled_only_and_one_per_cluster() {
     let (r, app) = test_app();
