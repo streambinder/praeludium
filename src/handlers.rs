@@ -1521,13 +1521,15 @@ pub async fn handle_today(State(app): State<Shared>, headers: HeaderMap) -> Resp
         }
     }
     data.pieces = log_pieces;
-    if let Err(e) = app.stamp_today_levels(&mut data) {
-        return err500(&e);
-    }
+    // Extra done cards are stamped below together with the plan
+    // items, so they must exist before the levels are stamped.
     let by_id = match app.today_extra_done(&mut data, &pieces, &today) {
         Ok(v) => v,
         Err(e) => return err500(&e),
     };
+    if let Err(e) = app.stamp_today_levels(&mut data) {
+        return err500(&e);
+    }
     if let Err(e) = app.today_skipped(&mut data, &by_id, &today) {
         return err500(&e);
     }
