@@ -487,7 +487,11 @@ h2 {
 
 /* The left fade mirrors the right one: it appears only once the
   strip has scrolled right, when there is content hidden on the
-  left. The script already toggles has-prev for the prev button. */
+  left. The script already toggles has-prev for the prev button.
+  The z-index lifts the fade above the opaque cards: unlike
+  ::after, ::before is the first child of the wrapper and would
+  otherwise paint below them. It stays below the pins (2) and
+  the nav buttons (10), as the right fade does. */
 .strip-wrap::before {
   content: "";
   position: absolute;
@@ -499,6 +503,7 @@ h2 {
   pointer-events: none;
   opacity: 0;
   transition: opacity 0.2s;
+  z-index: 1;
 }
 
 .strip-wrap.has-prev::before {
