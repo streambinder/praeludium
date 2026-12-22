@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-22
 
-**Status**: Ratified 2026-12-22
+**Status**: Complete
 
 **Input**: User description, after a first mock run for an audition:
 «View di lancio mock: no max pezzi by default ma check per tutti
