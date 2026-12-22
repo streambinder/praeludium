@@ -731,16 +731,25 @@ impl App {
         Ok(piece)
     }
 
-    /// The most recent declared confidence (0..5). A baseline
-    /// declaration of 0 counts as rated; rated=false only when the
-    /// piece has no valuation at all.
+    /// The most recent declared confidence (0..5), from a study
+    /// session or a rated mock item: the security rating of a
+    /// take is a valuation like any other, and on the same date
+    /// it closes the day. A baseline declaration of 0 counts as
+    /// rated; rated=false only when the piece has no valuation
+    /// at all.
     pub fn latest_confidence(&self, piece_id: i64) -> Result<(f64, bool)> {
         let found: Option<Option<i64>> = self
             .conn()
             .query_row(
-                "SELECT confidence FROM sessions
-				WHERE piece_id=? AND (confidence>0 OR note='baseline') ORDER BY date DESC, id DESC LIMIT 1",
-                params![piece_id],
+                "SELECT confidence FROM (
+					SELECT confidence, date, 0 AS prio, id FROM sessions
+					WHERE piece_id=? AND (confidence>0 OR note='baseline')
+					UNION ALL
+					SELECT mi.confidence, m.date, 1, mi.id FROM mock_items mi
+					JOIN mocks m ON m.id = mi.mock_id
+					WHERE mi.piece_id=? AND mi.confidence>0
+				) ORDER BY date DESC, prio DESC, id DESC LIMIT 1",
+                params![piece_id, piece_id],
                 |row| row.get(0),
             )
             .optional()?;
@@ -750,14 +759,20 @@ impl App {
         }
     }
 
-    /// The most recent session date with real study time for the
-    /// piece, or "" when it was never practiced.
+    /// The most recent day the piece was played: a session with
+    /// real study time or a rated mock item. "" when never.
     pub fn last_practice_date(&self, piece_id: i64) -> Result<String> {
         let found: Option<String> = self
             .conn()
             .query_row(
-                "SELECT MAX(date) FROM sessions WHERE piece_id=? AND minutes>0",
-                params![piece_id],
+                "SELECT MAX(date) FROM (
+					SELECT date FROM sessions WHERE piece_id=? AND minutes>0
+					UNION ALL
+					SELECT m.date FROM mock_items mi
+					JOIN mocks m ON m.id = mi.mock_id
+					WHERE mi.piece_id=? AND mi.confidence>0
+				)",
+                params![piece_id, piece_id],
                 |row| row.get(0),
             )
             .optional()?

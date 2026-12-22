@@ -205,7 +205,11 @@ impl App {
             if !scope.is_empty() {
                 sessions.retain(|s| crate::segments::counts(s.segment_id, &scope));
             }
-            let (score, _, _, _) = crate::prepmap::prep_score(p.difficulty, &sessions, today);
+            let observations = crate::prepmap::merge_mock_observations(
+                &sessions,
+                &self.mock_observations(p.id, Some(audition_id))?,
+            );
+            let (score, _, _, _) = crate::prepmap::prep_score(p.difficulty, &observations, today);
             scores.insert(p.id, score);
         }
         Ok(
@@ -214,6 +218,38 @@ impl App {
                 .map(|u| u.piece_id)
                 .collect(),
         )
+    }
+
+    /// The rated mock items of one piece as zero-minute
+    /// confidence observations, newest first. The security
+    /// rating of a take weighs in the preparation score as one
+    /// session rating; it adds no study volume. With an
+    /// audition, only the mocks of that audition count.
+    pub fn mock_observations(
+        &self,
+        piece_id: i64,
+        audition_id: Option<i64>,
+    ) -> Result<Vec<crate::prepmap::PrepSession>> {
+        let db = self.db.lock().unwrap_or_else(|p| p.into_inner());
+        let mut stmt = db.prepare(
+            "SELECT m.date, mi.confidence FROM mock_items mi
+			JOIN mocks m ON m.id = mi.mock_id
+			WHERE mi.piece_id=? AND mi.confidence > 0
+			AND (? IS NULL OR m.audition_id = ?)
+			ORDER BY m.date DESC, mi.id DESC",
+        )?;
+        let rows = stmt
+            .query_map(params![piece_id, audition_id, audition_id], |row| {
+                Ok(crate::prepmap::PrepSession {
+                    date: row.get(0)?,
+                    minutes: 0,
+                    confidence: row.get(1)?,
+                    segment_id: None,
+                    note: crate::prepmap::MOCK_NOTE.to_string(),
+                })
+            })?
+            .collect::<Result<Vec<_>>>()?;
+        Ok(rows)
     }
 }
 

@@ -616,7 +616,8 @@ impl App {
 			COUNT(DISTINCT p.id),
 			COUNT(DISTINCT CASE WHEN s.id IS NOT NULL OR EXISTS (
 				SELECT 1 FROM mock_items mi JOIN mocks m ON m.id = mi.mock_id
-				WHERE mi.piece_id = p.id AND m.date >= ?) THEN p.id END)
+				WHERE mi.piece_id = p.id AND m.audition_id = au.id
+				AND mi.confidence > 0 AND m.date >= ?) THEN p.id END)
 			FROM auditions au
 			JOIN piece_audition pa ON pa.audition_id = au.id
 			JOIN pieces p ON p.id = pa.piece_id
@@ -1077,9 +1078,11 @@ mod tests {
             .collect();
         assert_eq!(ours.len(), 3);
         let a1 = ours.iter().find(|r| r.name == "A1").unwrap();
-        assert_eq!(a1.val, "3/3 · 100%");
+        assert_eq!(a1.val, "2/3 · 66%");
         let a2 = ours.iter().find(|r| r.name == "A2").unwrap();
-        assert_eq!(a2.val, "1/2 · 50%");
+        // The unrated mock item belongs to A1: it touches
+        // nothing for A2, and no A2 piece has recent study time.
+        assert_eq!(a2.val, "0/2 · 0%");
         let a3 = ours.iter().find(|r| r.name == "A3").unwrap();
         assert_eq!(a3.val, "1/1 · 100%");
         let stats = app.diary_stats("en").unwrap();
