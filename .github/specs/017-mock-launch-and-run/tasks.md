@@ -45,10 +45,10 @@
 
 ## Phase 5: Deploy and verify
 
-- [ ] T013 Push, branch CI green on the exact head, one PR, one
+- [x] T013 Push, branch CI green on the exact head, one PR, one
       signed commit
-- [ ] T014 Merge (user go-ahead), master run green (lint, rust,
+- [x] T014 Merge (user go-ahead), master run green (lint, rust,
       Docker, deploy with DB backup)
-- [ ] T015 Verify live SC-1 to SC-6; delete any verification
+- [x] T015 Verify live SC-1 to SC-6; delete any verification
       mock through the UI
-- [ ] T016 Converge 017 (tasks checked, spec Status Complete)
+- [x] T016 Converge 017 (tasks checked, spec Status Complete)
