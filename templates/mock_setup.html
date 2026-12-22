@@ -15,10 +15,24 @@
 {% for rd in Rounds %}<option value="{{ rd.ID }}">{{ rd.Name }}</option>{% endfor %}
 </select></label>
 {% endif %}
-<label>{{ t("mock.count") }} <input type="number" name="count" min="1" max="{{ PoolCount }}" value="{{ PoolCount }}"></label>
+<label class="check"><input type="radio" name="mode" value="all" checked> {{ t("mock.all_pieces") }}</label>
+<label class="check"><input type="radio" name="mode" value="sample"> {{ t("mock.sample") }}</label>
+<label>{{ t("mock.sample_count") }} <input type="number" name="count" min="1" value="5"></label>
+<label class="check"><input type="checkbox" name="best_only" value="1" checked> {{ t("mock.best_only") }}</label>
 <label class="check"><input type="checkbox" name="record" value="1" checked> {{ t("mock.record_take") }}</label>
 <div class="row btns"><button type="submit">{{ t("mock.start") }}</button>
 <a class="btn secondary" href="/auditions/{{ Audition.ID }}">{{ t("common.cancel") }}</a></div>
 </form>
 </section>
+<script>
+(function () {
+  var count = document.querySelector('input[name="count"]');
+  var modes = document.querySelectorAll('input[name="mode"]');
+  function sync() {
+    count.disabled = !document.querySelector('input[name="mode"][value="sample"]').checked;
+  }
+  modes.forEach(function (m) { m.addEventListener("change", sync); });
+  sync();
+})();
+</script>
 {% endblock %}

@@ -346,7 +346,7 @@ async fn mock_flow() {
         .clone()
         .oneshot(form_req(
             &format!("/auditions/{aid}/mock"),
-            "count=1&record=1",
+            "mode=sample&count=1&record=1",
         ))
         .await
         .unwrap();
@@ -727,7 +727,7 @@ async fn mock_with_round_and_rerate_guard() {
         .clone()
         .oneshot(form_req(
             &format!("/auditions/{aid}/mock"),
-            &format!("round_id={rid}&count=5"),
+            &format!("round_id={rid}&mode=sample&count=5"),
         ))
         .await
         .unwrap();
@@ -759,7 +759,7 @@ async fn mock_with_round_and_rerate_guard() {
     assert!(body_string(resp).await.contains("2"));
     let resp = r
         .clone()
-        .oneshot(form_req("/auditions/9/mock", "count=1"))
+        .oneshot(form_req("/auditions/9/mock", "mode=sample&count=1"))
         .await
         .unwrap();
     assert_eq!(resp.status(), StatusCode::NOT_FOUND);
@@ -1665,7 +1665,10 @@ async fn mock_item_shows_extracts_and_note() {
     app.set_link_segments(pid, aid, &[seg_id]).unwrap();
     let resp = r
         .clone()
-        .oneshot(form_req(&format!("/auditions/{aid}/mock"), "count=1"))
+        .oneshot(form_req(
+            &format!("/auditions/{aid}/mock"),
+            "mode=sample&count=1",
+        ))
         .await
         .unwrap();
     assert_eq!(resp.status(), StatusCode::SEE_OTHER);
@@ -1682,6 +1685,230 @@ async fn mock_item_shows_extracts_and_note() {
     assert!(
         body.contains("Note: con cadenza"),
         "link note on the mock item"
+    );
+}
+
+#[tokio::test]
+async fn mock_setup_defaults_and_launch_choices() {
+    let (r, app) = test_app();
+    let aid = seed_audition(&app, "Choice Cup", &days_ahead(30), 3);
+    let mandatory = seed_piece(&app, "Zmandatory", "Excerpt", "excerpt", 3);
+    link(&app, mandatory, aid);
+    let weak = seed_piece(&app, "Zchoice", "Aaa", "solo", 3);
+    link_choice(&app, weak, aid, "choice");
+    let strong = seed_piece(&app, "Zchoice", "Bbb", "solo", 3);
+    link_choice(&app, strong, aid, "choice");
+    seed_session(&app, &today(), strong, 180, 5, "");
+    seed_session(&app, &today(), weak, 10, 1, "");
+
+    let resp = r
+        .clone()
+        .oneshot(req("GET", &format!("/auditions/{aid}/mock")))
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let body = body_string(resp).await;
+    assert!(
+        body.contains("name=\"mode\" value=\"all\" checked"),
+        "all pieces is the default mode"
+    );
+    assert!(
+        body.contains("name=\"mode\" value=\"sample\""),
+        "sample mode radio"
+    );
+    assert!(
+        body.contains("name=\"count\" min=\"1\" value=\"5\""),
+        "sample size defaults to 5 with no maximum"
+    );
+    assert!(
+        body.contains("name=\"best_only\" value=\"1\" checked"),
+        "best cluster member only by default"
+    );
+    assert!(body.contains("All pieces"), "all pieces label");
+    assert!(
+        body.contains("Only the best of each choice cluster"),
+        "best only label"
+    );
+
+    // All pieces with the best member only: the mandatory piece
+    // and the strong cluster member, never the weak one.
+    let resp = r
+        .clone()
+        .oneshot(form_req(
+            &format!("/auditions/{aid}/mock"),
+            "mode=all&best_only=1",
+        ))
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::SEE_OTHER);
+    let mock = app.mock_by_id(1).unwrap();
+    let mut ids: Vec<i64> = mock.items.iter().map(|it| it.piece_id).collect();
+    ids.sort_unstable();
+    let mut want = vec![mandatory, strong];
+    want.sort_unstable();
+    assert_eq!(ids, want);
+
+    // All pieces without best_only: every cluster member.
+    let resp = r
+        .clone()
+        .oneshot(form_req(&format!("/auditions/{aid}/mock"), "mode=all"))
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::SEE_OTHER);
+    assert_eq!(app.mock_by_id(2).unwrap().items.len(), 3);
+
+    // A random sample of two from the best-only pool of two.
+    let resp = r
+        .clone()
+        .oneshot(form_req(
+            &format!("/auditions/{aid}/mock"),
+            "mode=sample&count=2&best_only=1",
+        ))
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::SEE_OTHER);
+    assert_eq!(app.mock_by_id(3).unwrap().items.len(), 2);
+
+    // A sample above the pool clamps to the pool; a sample of
+    // zero or an unreadable size counts as one.
+    for (mock_id, form) in [
+        (4, "mode=sample&count=99&best_only=1"),
+        (5, "mode=sample&count=0&best_only=1"),
+        (6, "mode=sample&count=abc&best_only=1"),
+    ] {
+        let resp = r
+            .clone()
+            .oneshot(form_req(&format!("/auditions/{aid}/mock"), form))
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::SEE_OTHER);
+        let want = if mock_id == 4 { 2 } else { 1 };
+        assert_eq!(app.mock_by_id(mock_id).unwrap().items.len(), want, "{form}");
+    }
+}
+
+#[tokio::test]
+async fn mock_run_history_and_optional_badge() {
+    let (r, app) = test_app();
+    let aid = seed_audition(&app, "History Cup", &days_ahead(30), 3);
+    let past = seed_piece(&app, "Zpast", "Played", "excerpt", 3);
+    link(&app, past, aid);
+    let choice = seed_piece(&app, "Zchoice", "Current", "solo", 3);
+    link_choice(&app, choice, aid, "choice");
+    let future = seed_piece(&app, "Zfuture", "Hidden", "excerpt", 3);
+    link(&app, future, aid);
+    {
+        let db = app.db.lock().unwrap();
+        db.execute(
+            "UPDATE pieces SET movement='II movimento' WHERE id=?",
+            rusqlite::params![choice],
+        )
+        .unwrap();
+        db.execute(
+            "INSERT INTO mocks(audition_id, date, record_take) VALUES(?, ?, 0)",
+            rusqlite::params![aid, today()],
+        )
+        .unwrap();
+        db.execute(
+            "INSERT INTO mock_items(mock_id, piece_id, position) VALUES(1, ?, 1), (1, ?, 2), (1, ?, 3)",
+            rusqlite::params![past, choice, future],
+        )
+        .unwrap();
+    }
+    // Rate the first piece; the run then shows it in the
+    // compressed history, marks the optional current piece, and
+    // keeps the future piece hidden.
+    let resp = r
+        .clone()
+        .oneshot(form_req(
+            &format!("/auditions/{aid}/mock/1/rate"),
+            "item_id=1&confidence=4&note=done-note",
+        ))
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::SEE_OTHER);
+    let resp = r
+        .clone()
+        .oneshot(req("GET", &format!("/auditions/{aid}/mock/1")))
+        .await
+        .unwrap();
+    let body = body_string(resp).await;
+    assert!(body.contains("Already played"), "history heading");
+    assert!(body.contains("Zpast"), "rated piece in the history");
+    assert!(body.contains("done-note"), "rating note in the history");
+    assert!(body.contains("confidence 4"), "rating in the history");
+    assert!(body.contains("Zchoice"), "current piece");
+    assert!(body.contains("II movimento"), "current movement");
+    assert!(body.contains("Optional"), "optional badge on the current");
+    assert!(!body.contains("Zfuture"), "future piece stays hidden");
+
+    // Rate the optional piece; its badge moves into the history
+    // and the mandatory current piece carries none.
+    let resp = r
+        .clone()
+        .oneshot(form_req(
+            &format!("/auditions/{aid}/mock/1/rate"),
+            "item_id=2&confidence=5&note=choice-note",
+        ))
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::SEE_OTHER);
+    let resp = r
+        .clone()
+        .oneshot(req("GET", &format!("/auditions/{aid}/mock/1")))
+        .await
+        .unwrap();
+    let body = body_string(resp).await;
+    assert!(body.contains("Zfuture"), "last piece is current");
+    assert!(body.contains("choice-note"), "optional note in history");
+    assert_eq!(
+        body.matches("Optional").count(),
+        1,
+        "one badge, in the history row"
+    );
+
+    // The final summary keeps the badge and the movement.
+    let resp = r
+        .clone()
+        .oneshot(form_req(
+            &format!("/auditions/{aid}/mock/1/rate"),
+            "item_id=3&confidence=3",
+        ))
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::SEE_OTHER);
+    let resp = r
+        .clone()
+        .oneshot(req("GET", &format!("/auditions/{aid}/mock/1")))
+        .await
+        .unwrap();
+    let body = body_string(resp).await;
+    assert!(body.contains("Mock complete"), "summary heading");
+    assert_eq!(body.matches("Optional").count(), 1, "summary badge");
+    assert!(body.contains("II movimento"), "summary movement");
+}
+
+#[tokio::test]
+async fn hindemith_seed_movements() {
+    let (_r, app) = test_app();
+    let db = app.db.lock().unwrap();
+    let mut stmt = db
+        .prepare("SELECT movement FROM pieces WHERE composer='Hindemith' ORDER BY id")
+        .unwrap();
+    let movements: Vec<String> = stmt
+        .query_map([], |row| row.get(0))
+        .unwrap()
+        .collect::<Result<Vec<_>, _>>()
+        .unwrap();
+    assert_eq!(
+        movements,
+        vec![
+            "I movimento",
+            "II movimento",
+            "III movimento",
+            "IV movimento",
+            "V movimento"
+        ]
     );
 }
 

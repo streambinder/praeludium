@@ -9,7 +9,7 @@
 {% if Current %}
 <section class="panel reveal">
 <div class="section-head"><h2>{{ Current.Title }}</h2></div>
-{% if Current.Movement %}<p class="meta">{{ Current.Movement }}</p>{% endif %}
+{% if Current.Movement or Current.Optional %}<p class="meta">{% if Current.Movement %}{{ Current.Movement }} {% endif %}{% if Current.Optional %}<span class="badge">{{ t("link.optional") }}</span>{% endif %}</p>{% endif %}
 {% if Current.SegmentLabels %}<p class="meta">{{ t("segment.parts") }}: {{ Current.SegmentLabels | join(", ") }}</p>{% endif %}
 {% if Current.LinkNote %}<p class="meta">{{ t("field.note") }}: {{ Current.LinkNote }}</p>{% endif %}
 {% if Mock.RecordTake %}{% include "recorder.html" %}{% endif %}
@@ -20,6 +20,16 @@
 <div class="row btns"><button type="submit">{% if LastStep %}{{ t("mock.finish") }}{% else %}{{ t("mock.next") }}{% endif %}</button></div>
 </form>
 </section>
+{% if Past %}
+<section class="panel reveal">
+<div class="section-head"><h2>{{ t("mock.played") }}</h2><span class="meta">{{ Past | length }}</span></div>
+<div class="stat-rows">
+{% for it in Past %}
+<div class="stat-row"><span class="stat-name">{{ it.Position }}. {{ it.Title }}{% if it.Movement %} · {{ it.Movement }}{% endif %}</span><span class="meta">{% if it.Optional %}<span class="badge">{{ t("link.optional") }}</span> {% endif %}{{ it.Note }}</span><span class="badge">{{ t("session.security", it.Confidence) }}</span></div>
+{% endfor %}
+</div>
+</section>
+{% endif %}
 {% else %}
 <section class="panel reveal">
 <div class="section-head"><h2>{{ t("mock.done") }}</h2><span class="meta">{{ t("mock.mean", MeanLabel) }}/5</span></div>
@@ -28,6 +38,7 @@
 <article class="card reveal">
 <div class="card-head"><strong>{{ it.Position }}. <a class="card-link" href="/diary/piece/{{ it.PieceID }}">{{ it.Title }}</a></strong>
 <span class="badge">{{ t("session.security", it.Confidence) }}</span></div>
+{% if it.Movement or it.Optional %}<div class="meta">{% if it.Movement %}{{ it.Movement }} {% endif %}{% if it.Optional %}<span class="badge">{{ t("link.optional") }}</span>{% endif %}</div>{% endif %}
 {% if it.Note %}<div class="meta">{{ it.Note }}</div>{% endif %}
 {% for r in ItemRecordings[it.ID|string] %}<audio controls preload="none" src="/recordings/{{ r.Rec.ID }}/audio"></audio>{% endfor %}
 </article>
