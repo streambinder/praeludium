@@ -47,6 +47,10 @@ pub struct PrepTile {
     pub optional: bool, // true when the tile is a choice for the scoped audition
 }
 
+/// Marker note of a mock observation in a merged list: a rated
+/// mock item read as a zero-minute confidence observation.
+pub const MOCK_NOTE: &str = "mock";
+
 #[derive(Debug, Clone, Default)]
 pub struct PrepSession {
     pub date: String, // YYYY-MM-DD
@@ -276,7 +280,9 @@ impl App {
                     sessions.retain(|s| crate::segments::counts(s.segment_id, &scope));
                 }
             }
-            let (score, level, avg_conf, rated) = prep_score(p.difficulty, &sessions, today);
+            let observations =
+                merge_mock_observations(&sessions, &self.mock_observations(p.id, scope_audition)?);
+            let (score, level, avg_conf, rated) = prep_score(p.difficulty, &observations, today);
             let minutes: i64 = sessions.iter().map(|s| s.minutes).sum();
             let label = format!("{} — {}", p.composer, p.work).trim().to_string();
             let mut title = format!(
@@ -436,15 +442,29 @@ pub fn piece_in_auditions(p: &crate::db::Piece, selected: &std::collections::Has
     p.auditions.iter().any(|c| selected.contains(&c.id))
 }
 
-/// The most recent session date with real study time (zero-minute
-/// valuations and markers do not count), or "" when none.
+/// The most recent day the piece was played: a session with
+/// real study time or a rated mock item. Zero-minute valuations
+/// and markers do not count. "" when never played.
 pub fn last_practiced_day(sessions: &[PrepSession]) -> &str {
     for s in sessions {
-        if s.minutes > 0 {
+        if s.minutes > 0 || s.note == MOCK_NOTE {
             return &s.date;
         }
     }
     ""
+}
+
+/// Fold mock observations into a session list, newest first. On
+/// the same date the mock observation stands before the study
+/// sessions: the take closes the day.
+pub fn merge_mock_observations(
+    sessions: &[PrepSession],
+    observations: &[PrepSession],
+) -> Vec<PrepSession> {
+    let mut merged: Vec<PrepSession> = observations.to_vec();
+    merged.extend(sessions.iter().cloned());
+    merged.sort_by(|a, b| b.date.cmp(&a.date));
+    merged
 }
 
 /// Total the session history of a piece: all minutes, the sessions
@@ -454,7 +474,7 @@ pub fn prep_aggregates(sessions: &[PrepSession], cutoff: &str) -> (i64, i64, i64
     let (mut minutes, mut recent, mut conf_sum, mut conf_n) = (0, 0, 0, 0);
     for (i, s) in sessions.iter().enumerate() {
         minutes += s.minutes;
-        if s.minutes > 0 && s.date.as_str() >= cutoff {
+        if (s.minutes > 0 || s.note == MOCK_NOTE) && s.date.as_str() >= cutoff {
             recent += 1;
         }
         if i < 5 && s.confidence > 0 {
@@ -709,6 +729,41 @@ mod tests {
         assert!(rated);
         assert!((score - 1.0).abs() < 1e-9);
         assert_eq!(level, 4);
+    }
+
+    #[test]
+    fn mock_observation_counts_as_confidence_and_recency() {
+        let sessions = vec![session("2026-09-01", 300, 2)];
+        let mock = PrepSession {
+            date: "2026-10-13".to_string(),
+            minutes: 0,
+            confidence: 5,
+            segment_id: None,
+            note: MOCK_NOTE.to_string(),
+        };
+        let merged = merge_mock_observations(&sessions, &[mock]);
+        assert_eq!(merged[0].note, MOCK_NOTE);
+        let (score, _level, avg, rated) = prep_score(5, &merged, day("2026-10-14"));
+        assert!(rated);
+        assert!((avg - 3.5).abs() < f64::EPSILON);
+        // conf 0.625*0.6 + vol 1*0.25 + rec (1/3)*0.15, and the
+        // mock day stops the decay the old session would take.
+        assert!((score - 0.675).abs() < 1e-9, "{score}");
+        let (without, _l, _a, _r) = prep_score(5, &sessions, day("2026-10-14"));
+        assert!(without < score / 2.0, "{without} vs {score}");
+        // On the same date the mock stands before the session.
+        let same_day = merge_mock_observations(
+            &[session("2026-10-13", 60, 3)],
+            &[PrepSession {
+                date: "2026-10-13".to_string(),
+                minutes: 0,
+                confidence: 4,
+                segment_id: None,
+                note: MOCK_NOTE.to_string(),
+            }],
+        );
+        assert_eq!(same_day[0].confidence, 4);
+        assert_eq!(same_day[1].confidence, 3);
     }
 
     #[test]

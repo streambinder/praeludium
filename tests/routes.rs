@@ -1913,6 +1913,124 @@ async fn hindemith_seed_movements() {
 }
 
 #[tokio::test]
+async fn mock_rating_moves_preparation_and_shows_in_diary() {
+    let (r, app) = test_app();
+    let aid = seed_audition(&app, "Mock Prep Cup", &days_ahead(30), 3);
+    let other = seed_audition(&app, "Other Cup", &days_ahead(40), 3);
+    let piece = seed_piece(&app, "Zprep", "Excerpt", "excerpt", 3);
+    link(&app, piece, aid);
+    link(&app, piece, other);
+    seed_session(&app, &days_ago(2), piece, 60, 2, "");
+
+    let tile = |app: &App, selected: Option<std::collections::HashSet<i64>>| {
+        app.prep_tiles_for(&today(), 1.6, selected.as_ref(), "en")
+            .unwrap()
+            .into_iter()
+            .find(|t| t.piece_id == piece)
+            .unwrap()
+    };
+    let before = tile(&app, None);
+    assert!((before.avg_conf - 2.0).abs() < f64::EPSILON);
+
+    // A rated mock today: the security rating of the take is a
+    // confidence observation, with no study minutes.
+    let mock_id = {
+        let db = app.db.lock().unwrap();
+        db.execute(
+            "INSERT INTO mocks(audition_id, date, record_take) VALUES(?, ?, 0)",
+            rusqlite::params![aid, today()],
+        )
+        .unwrap();
+        let mock_id = db.last_insert_rowid();
+        db.execute(
+            "INSERT INTO mock_items(mock_id, piece_id, position, confidence) VALUES(?, ?, 1, 5)",
+            rusqlite::params![mock_id, piece],
+        )
+        .unwrap();
+        mock_id
+    };
+    let after = tile(&app, None);
+    assert!(
+        (after.avg_conf - 3.5).abs() < f64::EPSILON,
+        "{}",
+        after.avg_conf
+    );
+    assert!(
+        after.prep > before.prep,
+        "{} vs {}",
+        after.prep,
+        before.prep
+    );
+    assert_eq!(after.minutes, 60, "no study volume from the mock");
+    assert_eq!(after.sessions, 1, "session count stays study only");
+    // Scoped readings: the mock counts for its own audition only.
+    let scoped_a = tile(&app, Some([aid].into_iter().collect()));
+    assert!((scoped_a.avg_conf - 3.5).abs() < f64::EPSILON);
+    let scoped_b = tile(&app, Some([other].into_iter().collect()));
+    assert!((scoped_b.avg_conf - 2.0).abs() < f64::EPSILON);
+    // The plan confidence and recency read the take too.
+    let (conf, rated) = app.latest_confidence(piece).unwrap();
+    assert!(rated && (conf - 5.0).abs() < f64::EPSILON);
+    assert_eq!(app.days_since_practice(piece, &today()).unwrap(), Some(0));
+
+    // The diary list carries the mock badge for today.
+    let resp = r.clone().oneshot(req("GET", "/diary")).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let body = body_string(resp).await;
+    assert!(body.contains("Mock audition"), "mock badge in diary list");
+    assert!(body.contains("average 5"), "mock mean in diary list");
+    // The day page links to the mock summary.
+    let resp = r
+        .clone()
+        .oneshot(req("GET", &format!("/diary/day/{}", today())))
+        .await
+        .unwrap();
+    let body = body_string(resp).await;
+    assert!(
+        body.contains(&format!("/auditions/{aid}/mock/{mock_id}")),
+        "day page mock link"
+    );
+    assert!(body.contains("Mock Prep Cup"), "day page audition name");
+
+    // A mock-only day, with no study session, is a diary day.
+    let yesterday_mock = {
+        let db = app.db.lock().unwrap();
+        db.execute(
+            "INSERT INTO mocks(audition_id, date, record_take) VALUES(?, ?, 0)",
+            rusqlite::params![other, days_ago(1)],
+        )
+        .unwrap();
+        let mock_id = db.last_insert_rowid();
+        db.execute(
+            "INSERT INTO mock_items(mock_id, piece_id, position, confidence) VALUES(?, ?, 1, 4)",
+            rusqlite::params![mock_id, piece],
+        )
+        .unwrap();
+        mock_id
+    };
+    let resp = r
+        .clone()
+        .oneshot(req("GET", &format!("/diary/day/{}", days_ago(1))))
+        .await
+        .unwrap();
+    let body = body_string(resp).await;
+    assert!(
+        body.contains(&format!("/auditions/{other}/mock/{yesterday_mock}")),
+        "mock-only day link"
+    );
+    assert!(
+        !body.contains("No session logged on this day."),
+        "mock-only day is not empty"
+    );
+    let resp = r.clone().oneshot(req("GET", "/diary")).await.unwrap();
+    let body = body_string(resp).await;
+    assert!(
+        body.contains(&format!("/diary/day/{}", days_ago(1))),
+        "mock-only day in diary list"
+    );
+}
+
+#[tokio::test]
 async fn diary_days_pagination() {
     let (r, app) = test_app();
     let aid = seed_audition(&app, "Roma", "2026-12-06", 4);

@@ -177,8 +177,7 @@ impl App {
             let mut stmt = db.prepare(
                 "SELECT DISTINCT mi.piece_id FROM mock_items mi
 				JOIN mocks m ON m.id = mi.mock_id
-				JOIN piece_audition pa ON pa.piece_id = mi.piece_id
-				WHERE pa.audition_id = ? AND m.date >= ?",
+				WHERE m.audition_id = ? AND mi.confidence > 0 AND m.date >= ?",
             )?;
             let rows = stmt
                 .query_map(params![c.id, since], |row| row.get(0))?
@@ -306,7 +305,11 @@ impl App {
             if !scope.is_empty() {
                 sessions.retain(|s| crate::segments::counts(s.segment_id, &scope));
             }
-            let (score, _, _, _) = crate::prepmap::prep_score(p.difficulty, &sessions, today);
+            let observations = crate::prepmap::merge_mock_observations(
+                &sessions,
+                &self.mock_observations(p.id, Some(audition_id))?,
+            );
+            let (score, _, _, _) = crate::prepmap::prep_score(p.difficulty, &observations, today);
             scores.insert(p.id, score);
         }
         let units = crate::prepmap::readiness_units(pieces, audition_id, &scores);
@@ -473,6 +476,63 @@ mod tests {
         };
         let row = app.readiness_coverage(&aud, "2026-01-01").unwrap();
         assert_eq!(row.val, "1/2 · 50%");
+    }
+
+    #[test]
+    fn coverage_mock_touch_needs_a_rated_same_audition_item() {
+        let app = test_app();
+        let (aid, _p1, p2) = seed(&app);
+        let aud = Audition {
+            id: aid,
+            name: "A".into(),
+            ..Default::default()
+        };
+        {
+            let db = app.db.lock().unwrap();
+            // An unrated item of this audition and a rated item
+            // of another audition touch nothing here.
+            db.execute(
+                "INSERT INTO mocks(audition_id, date) VALUES(?, '2026-10-12')",
+                params![aid],
+            )
+            .unwrap();
+            let unrated = db.last_insert_rowid();
+            db.execute(
+                "INSERT INTO mock_items(mock_id, piece_id, position) VALUES(?, ?, 1)",
+                params![unrated, p2],
+            )
+            .unwrap();
+            db.execute(
+                "INSERT INTO auditions(name, audition_date) VALUES('B', '2027-01-01')",
+                [],
+            )
+            .unwrap();
+            let other = db.last_insert_rowid();
+            db.execute(
+                "INSERT INTO mocks(audition_id, date) VALUES(?, '2026-10-12')",
+                params![other],
+            )
+            .unwrap();
+            let foreign = db.last_insert_rowid();
+            db.execute(
+                "INSERT INTO mock_items(mock_id, piece_id, position, confidence)
+				 VALUES(?, ?, 1, 5)",
+                params![foreign, p2],
+            )
+            .unwrap();
+        }
+        let row = app.readiness_coverage(&aud, "2026-01-01").unwrap();
+        assert_eq!(row.val, "1/2 · 50%");
+        {
+            let db = app.db.lock().unwrap();
+            db.execute(
+                "UPDATE mock_items SET confidence=4 WHERE piece_id=? AND confidence=0",
+                params![p2],
+            )
+            .unwrap();
+        }
+        let row = app.readiness_coverage(&aud, "2026-01-01").unwrap();
+        assert_eq!(row.val, "2/2 · 100%");
     }
 
     #[test]

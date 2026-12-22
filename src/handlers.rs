@@ -540,14 +540,23 @@ impl App {
             for c in &auds {
                 days = days.min(days_between(today, &c.date)?);
             }
-            // The latest rated session that counts toward the
-            // scope, baseline declarations included, mirrors the
+            // The latest rated observation that counts toward
+            // the scope, baseline declarations and rated mock
+            // items of these auditions included, mirrors the
             // whole-piece confidence rule.
+            let scoped: Vec<crate::prepmap::PrepSession> = sessions
+                .iter()
+                .filter(|s| crate::segments::counts(s.segment_id, &scope))
+                .cloned()
+                .collect();
+            let mut mock_obs = Vec::new();
+            for c in &auds {
+                mock_obs.extend(self.mock_observations(p.id, Some(c.id))?);
+            }
+            let observations = crate::prepmap::merge_mock_observations(&scoped, &mock_obs);
             let (mut conf, mut rated) = (2.5f64, false);
-            for s in &sessions {
-                if (s.confidence > 0 || s.note == "baseline")
-                    && crate::segments::counts(s.segment_id, &scope)
-                {
+            for s in &observations {
+                if s.confidence > 0 || s.note == "baseline" {
                     conf = s.confidence as f64;
                     rated = true;
                     break;
@@ -556,8 +565,8 @@ impl App {
             let mut since = 30i64;
             let mut since_never = true;
             let (mut practiced, mut logged) = (false, 0i64);
-            for s in &sessions {
-                if s.minutes > 0 && crate::segments::counts(s.segment_id, &scope) {
+            for s in &observations {
+                if s.minutes > 0 || s.note == crate::prepmap::MOCK_NOTE {
                     if since_never {
                         since = days_between(&s.date, today)?.max(0);
                         since_never = false;
@@ -566,7 +575,7 @@ impl App {
                         practiced = true;
                     }
                 }
-                if s.date == today && crate::segments::counts(s.segment_id, &scope) {
+                if s.date == today {
                     logged += s.minutes;
                 }
             }
@@ -686,10 +695,16 @@ impl App {
                     seg_ids.push(*id);
                 }
             }
-            for s in self.prep_sessions(m.id)? {
-                if !crate::segments::counts(s.segment_id, &scope) {
-                    continue;
-                }
+            let scoped: Vec<crate::prepmap::PrepSession> = self
+                .prep_sessions(m.id)?
+                .into_iter()
+                .filter(|s| crate::segments::counts(s.segment_id, &scope))
+                .collect();
+            let observations = crate::prepmap::merge_mock_observations(
+                &scoped,
+                &self.mock_observations(m.id, Some(pool.audition.id))?,
+            );
+            for s in &observations {
                 if (s.confidence > 0 || s.note == "baseline")
                     && (s.date > conf_date || conf_date.is_empty())
                 {
@@ -697,7 +712,7 @@ impl App {
                     rated = true;
                     conf_date = s.date.clone();
                 }
-                if s.minutes > 0 {
+                if s.minutes > 0 || s.note == crate::prepmap::MOCK_NOTE {
                     if since_never {
                         since = days_between(&s.date, today)?.max(0);
                         since_never = false;
@@ -2131,6 +2146,12 @@ pub struct DayRow {
     pub minutes: i64,
     #[serde(rename = "Pieces")]
     pub pieces: i64,
+    /// Rated mocks held that day.
+    #[serde(rename = "Mocks")]
+    pub mocks: i64,
+    /// Localized mean rating of the day mocks.
+    #[serde(rename = "MockMean")]
+    pub mock_mean: String,
 }
 
 /// One toggle chip above the preparation map.
@@ -2210,7 +2231,12 @@ pub async fn handle_diary(
     let total_days: i64 = {
         let db = app.db.lock().unwrap_or_else(|p| p.into_inner());
         match db.query_row(
-            "SELECT COUNT(*) FROM (SELECT date FROM sessions GROUP BY date HAVING MAX(minutes) > 0)",
+            "SELECT COUNT(*) FROM (
+				SELECT date FROM sessions GROUP BY date HAVING MAX(minutes) > 0
+				UNION
+				SELECT m.date FROM mocks m
+				JOIN mock_items mi ON mi.mock_id = m.id AND mi.confidence > 0
+			)",
             [],
             |row| row.get(0),
         ) {
@@ -2223,19 +2249,39 @@ pub async fn handle_diary(
     let days = {
         let db = app.db.lock().unwrap_or_else(|p| p.into_inner());
         let prepared = db.prepare(
-            "SELECT date, COALESCE(SUM(minutes),0),
-			COUNT(DISTINCT CASE WHEN minutes > 0 THEN piece_id END)
-			FROM sessions GROUP BY date HAVING MAX(minutes) > 0 ORDER BY date DESC LIMIT ? OFFSET ?",
+            "SELECT date, COALESCE(SUM(minutes),0), COALESCE(SUM(pieces),0),
+			COALESCE(SUM(mocks),0), COALESCE(SUM(mock_rated),0),
+			COALESCE(SUM(mock_conf),0)
+			FROM (
+				SELECT date, SUM(minutes) AS minutes,
+				COUNT(DISTINCT CASE WHEN minutes > 0 THEN piece_id END) AS pieces,
+				0 AS mocks, 0 AS mock_rated, 0 AS mock_conf
+				FROM sessions GROUP BY date HAVING MAX(minutes) > 0
+				UNION ALL
+				SELECT m.date, 0, 0, COUNT(DISTINCT m.id), COUNT(mi.id),
+				SUM(mi.confidence)
+				FROM mocks m
+				JOIN mock_items mi ON mi.mock_id = m.id AND mi.confidence > 0
+				GROUP BY m.date
+			) GROUP BY date ORDER BY date DESC LIMIT ? OFFSET ?",
         );
         match prepared {
             Ok(mut stmt) => match stmt
                 .query_map(
                     rusqlite::params![DIARY_DAYS_PER_PAGE, (page - 1) * DIARY_DAYS_PER_PAGE],
                     |row| {
+                        let rated: i64 = row.get(4)?;
+                        let conf: i64 = row.get(5)?;
                         Ok(DayRow {
                             date: row.get(0)?,
                             minutes: row.get(1)?,
                             pieces: row.get(2)?,
+                            mocks: row.get(3)?,
+                            mock_mean: if rated > 0 {
+                                crate::i18n::decimal(&lang, conf as f64 / rated as f64)
+                            } else {
+                                String::new()
+                            },
                         })
                     },
                 )
@@ -2362,6 +2408,29 @@ pub struct DayData {
     pub entries: Vec<DayPiece>,
     #[serde(rename = "Skipped")]
     pub skipped: Vec<SkippedEntry>,
+    /// Rated mocks held that day.
+    #[serde(rename = "Mocks")]
+    pub mocks: Vec<DayMock>,
+}
+
+/// One mock held on a diary day, linking to its summary.
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct DayMock {
+    #[serde(rename = "AuditionID")]
+    pub audition_id: i64,
+    #[serde(rename = "MockID")]
+    pub mock_id: i64,
+    #[serde(rename = "AuditionName")]
+    pub audition_name: String,
+    #[serde(rename = "RoundName")]
+    pub round_name: String,
+    #[serde(rename = "Rated")]
+    pub rated: i64,
+    #[serde(rename = "Total")]
+    pub total: i64,
+    /// Localized mean rating.
+    #[serde(rename = "Mean")]
+    pub mean: String,
 }
 
 /// One row of the diary-day query: a session joined with its piece.
@@ -2564,6 +2633,45 @@ pub async fn handle_diary_day(
     if let Err(e) = app.attach_skipped_cards(&mut data, &skipped_ids) {
         return err500(&e);
     }
+    // Mocks held that day, rated ones only: an unplayed draw is
+    // not diary history yet.
+    data.mocks = {
+        let db = app.db.lock().unwrap_or_else(|p| p.into_inner());
+        let prepared = db.prepare(
+            "SELECT m.audition_id, m.id, au.name, COALESCE(rd.name, ''),
+			COUNT(CASE WHEN mi.confidence > 0 THEN 1 END), COUNT(mi.id),
+			COALESCE(SUM(mi.confidence), 0)
+			FROM mocks m
+			JOIN auditions au ON au.id = m.audition_id
+			LEFT JOIN audition_rounds rd ON rd.id = m.round_id
+			JOIN mock_items mi ON mi.mock_id = m.id
+			WHERE m.date = ?
+			GROUP BY m.id HAVING COUNT(CASE WHEN mi.confidence > 0 THEN 1 END) > 0
+			ORDER BY m.id",
+        );
+        match prepared {
+            Ok(mut stmt) => match stmt
+                .query_map(params![date], |row| {
+                    let rated: i64 = row.get(4)?;
+                    let conf: i64 = row.get(6)?;
+                    Ok(DayMock {
+                        audition_id: row.get(0)?,
+                        mock_id: row.get(1)?,
+                        audition_name: row.get(2)?,
+                        round_name: row.get(3)?,
+                        rated,
+                        total: row.get(5)?,
+                        mean: crate::i18n::decimal(&lang, conf as f64 / rated as f64),
+                    })
+                })
+                .and_then(|rows| rows.collect::<DbResult<Vec<_>>>())
+            {
+                Ok(v) => v,
+                Err(e) => return err500(&e),
+            },
+            Err(e) => return err500(&e),
+        }
+    };
     render(&headers, "day.html", &data)
 }
 

@@ -116,8 +116,9 @@
 <span class="day-dot" aria-hidden="true"></span>
 <span class="day-date">{{ dateIT(d.Date) }}</span>
 <span class="spacer"></span>
-<span class="badge"><span data-count="{{ d.Minutes }}">{{ dur(d.Minutes) }}</span></span>
-<span class="badge kind">{{ tp("pieces.count", d.Pieces) }}</span>
+{% if d.Minutes > 0 %}<span class="badge"><span data-count="{{ d.Minutes }}">{{ dur(d.Minutes) }}</span></span>
+<span class="badge kind">{{ tp("pieces.count", d.Pieces) }}</span>{% endif %}
+{% if d.Mocks %}<span class="badge">{{ t("mock.title") }} · {{ t("mock.mean", d.MockMean) }}/5</span>{% endif %}
 </div>
 </a>
 {% else %}
