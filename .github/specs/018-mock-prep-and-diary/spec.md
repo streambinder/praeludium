@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-22
 
-**Status**: Ratified 2026-12-22
+**Status**: Complete
 
 **Input**: User description: «Le mock eseguite incidono sulla
 percentuale di preparazione di un pezzo ad oggi? perché dovrebbero
