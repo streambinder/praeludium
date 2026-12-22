@@ -3157,8 +3157,6 @@ pub struct MockSetupData {
     pub audition: Audition,
     #[serde(rename = "Rounds")]
     pub rounds: Vec<crate::db::Round>,
-    #[serde(rename = "PoolCount")]
-    pub pool_count: i64,
 }
 
 pub async fn handle_mock_setup(
@@ -3175,10 +3173,6 @@ pub async fn handle_mock_setup(
         Ok(v) => v,
         Err(e) => return err500(&e),
     };
-    let pool = match app.mock_pool(c.id, None) {
-        Ok(v) => v,
-        Err(e) => return err500(&e),
-    };
     render(
         &headers,
         "mock_setup.html",
@@ -3187,7 +3181,6 @@ pub async fn handle_mock_setup(
             nav: "auditions".to_string(),
             audition: c,
             rounds,
-            pool_count: pool.len() as i64,
         },
     )
 }
@@ -3237,7 +3230,8 @@ pub async fn handle_mock_create(
         Ok(v) => v,
         Err(r) => return r,
     };
-    let mut pool = match app.mock_pool(c.id, round_id) {
+    let best_only = !form.get("best_only").is_empty();
+    let mut pool = match app.mock_pool(c.id, round_id, best_only) {
         Ok(v) => v,
         Err(e) => return err500(&e),
     };
@@ -3247,12 +3241,18 @@ pub async fn handle_mock_create(
             &tr(&req_lang(&headers), "mock.no_pieces", &[]),
         );
     }
-    let mut count = form.int("count", pool.len() as i64);
-    if count < 1 {
-        count = 1;
-    }
-    if count > pool.len() as i64 {
-        count = pool.len() as i64;
+    // All pieces is the default mode. Sample mode draws count
+    // pieces, clamped to the pool: the form carries no maximum,
+    // because the pool depends on the round and cluster choices.
+    let mut count = pool.len() as i64;
+    if form.get("mode") == "sample" {
+        count = form.get("count").trim().parse::<i64>().unwrap_or(1);
+        if count < 1 {
+            count = 1;
+        }
+        if count > pool.len() as i64 {
+            count = pool.len() as i64;
+        }
     }
     {
         use rand::seq::SliceRandom;
@@ -3298,6 +3298,10 @@ pub struct MockRunData {
     pub mock: crate::mocks::Mock,
     #[serde(rename = "Current")]
     pub current: Option<crate::mocks::MockItem>,
+    /// The rated items, in execution order: the compressed
+    /// history under the current piece.
+    #[serde(rename = "Past")]
+    pub past: Vec<crate::mocks::MockItem>,
     /// The current piece, feeds the recorder partial.
     #[serde(rename = "Piece")]
     pub piece: Piece,
@@ -3341,6 +3345,12 @@ pub async fn handle_mock_run(
         ..Default::default()
     };
     data.current = m.items.iter().find(|it| it.confidence == 0).cloned();
+    data.past = m
+        .items
+        .iter()
+        .filter(|it| it.confidence > 0)
+        .cloned()
+        .collect();
     data.done = data.current.is_none();
     data.last_step = data.current.is_some() && m.rated == m.items.len() as i64 - 1;
     data.mean_label = crate::i18n::decimal(&lang, m.mean);

@@ -57,6 +57,9 @@ pub struct MockItem {
     /// The note of the link between the piece and the audition.
     #[serde(rename = "LinkNote")]
     pub link_note: String,
+    /// The link marks the piece as a choice for this audition.
+    #[serde(rename = "Optional")]
+    pub optional: bool,
 }
 
 impl App {
@@ -81,7 +84,7 @@ impl App {
             )?;
             let mut stmt = db.prepare(
                 "SELECT mi.id, mi.mock_id, mi.piece_id, mi.position, mi.confidence, mi.note,
-				p.composer, p.work, p.movement, COALESCE(pc.note, '')
+				p.composer, p.work, p.movement, COALESCE(pc.note, ''), COALESCE(pc.optional, 0)
 				FROM mock_items mi
 				JOIN pieces p ON p.id = mi.piece_id
 				LEFT JOIN piece_audition pc ON pc.piece_id = mi.piece_id AND pc.audition_id = ?
@@ -102,6 +105,7 @@ impl App {
                         movement: row.get(8)?,
                         segment_labels: Vec::new(),
                         link_note: row.get(9)?,
+                        optional: row.get::<_, i64>(10)? != 0,
                     })
                 })?
                 .collect::<Result<Vec<_>>>()?;
@@ -152,28 +156,64 @@ impl App {
     /// The pieces a mock can draw from: linked pieces of the
     /// audition, restricted to one round when a round is chosen. A
     /// piece with no round is asked in every round, so it always
-    /// belongs.
-    pub fn mock_pool(&self, audition_id: i64, round_id: Option<i64>) -> Result<Vec<i64>> {
-        let db = self.db.lock().unwrap_or_else(|p| p.into_inner());
-        let out = match round_id {
-            Some(round) => {
-                let mut stmt = db.prepare(
-                    "SELECT pc.piece_id FROM piece_audition pc JOIN pieces p ON p.id = pc.piece_id
+    /// belongs. With best_only, each choice cluster collapses to
+    /// its best-prepared member, read through the segment scope of
+    /// its link, as in the readiness units; mandatory pieces and
+    /// unclustered pieces always stay.
+    pub fn mock_pool(
+        &self,
+        audition_id: i64,
+        round_id: Option<i64>,
+        best_only: bool,
+    ) -> Result<Vec<i64>> {
+        let pool = {
+            let db = self.db.lock().unwrap_or_else(|p| p.into_inner());
+            match round_id {
+                Some(round) => {
+                    let mut stmt = db.prepare(
+                        "SELECT pc.piece_id FROM piece_audition pc JOIN pieces p ON p.id = pc.piece_id
 					WHERE pc.audition_id=? AND (pc.round_id IS NULL OR pc.round_id=?)",
-                )?;
-                stmt.query_map(params![audition_id, round], |row| row.get::<_, i64>(0))?
-                    .collect::<Result<Vec<_>>>()?
-            }
-            None => {
-                let mut stmt = db.prepare(
-                    "SELECT pc.piece_id FROM piece_audition pc JOIN pieces p ON p.id = pc.piece_id
+                    )?;
+                    stmt.query_map(params![audition_id, round], |row| row.get::<_, i64>(0))?
+                        .collect::<Result<Vec<_>>>()?
+                }
+                None => {
+                    let mut stmt = db.prepare(
+                        "SELECT pc.piece_id FROM piece_audition pc JOIN pieces p ON p.id = pc.piece_id
 					WHERE pc.audition_id=?",
-                )?;
-                stmt.query_map(params![audition_id], |row| row.get::<_, i64>(0))?
-                    .collect::<Result<Vec<_>>>()?
+                    )?;
+                    stmt.query_map(params![audition_id], |row| row.get::<_, i64>(0))?
+                        .collect::<Result<Vec<_>>>()?
+                }
             }
         };
-        Ok(out)
+        if !best_only {
+            return Ok(pool);
+        }
+        let in_pool: std::collections::HashSet<i64> = pool.into_iter().collect();
+        let pieces: Vec<crate::db::Piece> = self
+            .list_pieces(audition_id, "", "")?
+            .into_iter()
+            .filter(|p| in_pool.contains(&p.id))
+            .collect();
+        let today = chrono::NaiveDate::parse_from_str(&crate::db::today_str(), "%Y-%m-%d")
+            .unwrap_or_else(|_| chrono::NaiveDate::from_ymd_opt(1970, 1, 1).unwrap());
+        let mut scores: std::collections::HashMap<i64, f64> = std::collections::HashMap::new();
+        for p in &pieces {
+            let scope = self.link_segment_ids(p.id, audition_id)?;
+            let mut sessions = self.prep_sessions(p.id)?;
+            if !scope.is_empty() {
+                sessions.retain(|s| crate::segments::counts(s.segment_id, &scope));
+            }
+            let (score, _, _, _) = crate::prepmap::prep_score(p.difficulty, &sessions, today);
+            scores.insert(p.id, score);
+        }
+        Ok(
+            crate::prepmap::readiness_units(&pieces, audition_id, &scores)
+                .into_iter()
+                .map(|u| u.piece_id)
+                .collect(),
+        )
     }
 }
 
@@ -232,7 +272,7 @@ mod tests {
     #[test]
     fn pool_and_mock_round_trip() {
         let (app, aid, p1, p2) = test_app();
-        let pool = app.mock_pool(aid, None).unwrap();
+        let pool = app.mock_pool(aid, None, false).unwrap();
         assert_eq!(pool.len(), 2);
         {
             let db = app.db.lock().unwrap();
@@ -256,5 +296,103 @@ mod tests {
         assert!((mock.mean - 4.0).abs() < f64::EPSILON);
         let mocks = app.audition_mocks(aid).unwrap();
         assert_eq!(mocks.len(), 1);
+    }
+
+    #[test]
+    fn best_only_collapses_each_cluster_to_its_best_member() {
+        let (app, aid, mandatory, _p2) = test_app();
+        let (weak, strong, tied_a, tied_b, round_id) = {
+            let db = app.db.lock().unwrap();
+            let piece = |work: &str| {
+                db.execute(
+                    "INSERT INTO pieces(composer, work, difficulty) VALUES('Choice', ?, 3)",
+                    [work],
+                )
+                .unwrap();
+                db.last_insert_rowid()
+            };
+            let weak = piece("Aaa");
+            let strong = piece("Bbb");
+            let tied_a = piece("Ccc");
+            let tied_b = piece("Ddd");
+            db.execute(
+                "INSERT INTO audition_rounds(audition_id, position, name) VALUES(?, 1, 'Finale')",
+                [aid],
+            )
+            .unwrap();
+            let round_id = db.last_insert_rowid();
+            // The strong member sits in the finale round only, so a
+            // pool for another round collapses to the weak member:
+            // the round filter runs before the cluster collapse.
+            db.execute(
+                "INSERT INTO piece_audition(piece_id, audition_id, optional, cluster, round_id)
+				 VALUES(?, ?, 1, 'choice', ?)",
+                rusqlite::params![strong, aid, round_id],
+            )
+            .unwrap();
+            for (pid, cluster) in [(weak, "choice"), (tied_a, "tied"), (tied_b, "tied")] {
+                db.execute(
+                    "INSERT INTO piece_audition(piece_id, audition_id, optional, cluster)
+					 VALUES(?, ?, 1, ?)",
+                    rusqlite::params![pid, aid, cluster],
+                )
+                .unwrap();
+            }
+            let today = crate::db::today_str();
+            db.execute(
+                "INSERT INTO sessions(date, piece_id, minutes, confidence) VALUES(?, ?, 180, 5)",
+                rusqlite::params![today, strong],
+            )
+            .unwrap();
+            db.execute(
+                "INSERT INTO sessions(date, piece_id, minutes, confidence) VALUES(?, ?, 10, 1)",
+                rusqlite::params![today, weak],
+            )
+            .unwrap();
+            (weak, strong, tied_a, tied_b, round_id)
+        };
+        let mut pool = app.mock_pool(aid, None, true).unwrap();
+        pool.sort_unstable();
+        let mut want = vec![mandatory, _p2, strong, tied_a];
+        want.sort_unstable();
+        assert_eq!(pool, want, "best member wins, a tie keeps the first");
+        assert!(!pool.contains(&weak));
+        assert!(!pool.contains(&tied_b));
+        let all = app.mock_pool(aid, None, false).unwrap();
+        assert_eq!(all.len(), 6, "every member without best_only");
+        // A round the strong member does not belong to: the weak
+        // member is the best of the remaining cluster.
+        let other_round = {
+            let db = app.db.lock().unwrap();
+            db.execute(
+                "INSERT INTO audition_rounds(audition_id, position, name) VALUES(?, 2, 'Semi')",
+                [aid],
+            )
+            .unwrap();
+            db.last_insert_rowid()
+        };
+        let pool = app.mock_pool(aid, Some(other_round), true).unwrap();
+        assert!(pool.contains(&weak));
+        assert!(!pool.contains(&strong));
+        let pool = app.mock_pool(aid, Some(round_id), true).unwrap();
+        assert!(pool.contains(&strong));
+        assert!(!pool.contains(&weak));
+        // The optional flag stamps from the link of this audition.
+        {
+            let db = app.db.lock().unwrap();
+            db.execute(
+                "INSERT INTO mocks(audition_id, date, record_take) VALUES(?, '2026-10-14', 0)",
+                [aid],
+            )
+            .unwrap();
+            db.execute(
+                "INSERT INTO mock_items(mock_id, piece_id, position) VALUES(1, ?, 1), (1, ?, 2)",
+                rusqlite::params![mandatory, strong],
+            )
+            .unwrap();
+        }
+        let mock = app.mock_by_id(1).unwrap();
+        assert!(!mock.items[0].optional);
+        assert!(mock.items[1].optional);
     }
 }
