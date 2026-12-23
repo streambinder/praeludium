@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-23
 
-**Status**: Ratified 2026-12-23
+**Status**: Complete
 
 **Input**: The merged choice-cluster tile on the preparation
 grid lists every member joined by slashes, which is hard to
