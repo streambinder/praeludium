@@ -13,7 +13,7 @@
 - [x] T004 `prepmap.hidden` in all six locales
 - [x] T005 Unit tests: leader, tie, all-zero cluster
 - [x] T006 Full gate green (fmt, clippy, test, coverage >= 90%, prettier, codespell)
-- [ ] T007 Push, branch CI green on the exact head, one PR,
+- [x] T007 Push, branch CI green on the exact head, one PR,
       one signed commit
-- [ ] T008 Merge (user go-ahead), master run green, live
+- [x] T008 Merge (user go-ahead), master run green, live
       verification, converge
