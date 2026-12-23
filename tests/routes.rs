@@ -2232,7 +2232,7 @@ async fn optional_tile_badge_audition_and_diary_scope() {
     assert_eq!(resp.status(), StatusCode::OK);
     let body = body_string(resp).await;
     assert_eq!(
-        body.matches("ptile-badge").count(),
+        body.matches("class=\"ptile-badge\"").count(),
         2,
         "audition map badges the choice tile in both layouts"
     );
@@ -2248,7 +2248,7 @@ async fn optional_tile_badge_audition_and_diary_scope() {
         assert_eq!(resp.status(), StatusCode::OK);
         let body = body_string(resp).await;
         assert_eq!(
-            body.matches("ptile-badge").count(),
+            body.matches("class=\"ptile-badge\"").count(),
             badges,
             "diary map badge count for {path}"
         );

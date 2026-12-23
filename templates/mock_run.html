@@ -8,8 +8,8 @@
 
 {% if Current %}
 <section class="panel reveal">
-<div class="section-head"><h2>{{ Current.Title }}</h2></div>
-{% if Current.Movement or Current.Optional %}<p class="meta">{% if Current.Movement %}{{ Current.Movement }} {% endif %}{% if Current.Optional %}<span class="badge">{{ t("link.optional") }}</span>{% endif %}</p>{% endif %}
+<div class="section-head mock-current-head"><h2>{{ Current.Title }}</h2>{% if Current.Optional %}<span class="badge">{{ t("link.optional") }}</span>{% endif %}</div>
+{% if Current.Movement %}<p class="meta">{{ Current.Movement }}</p>{% endif %}
 {% if Current.SegmentLabels %}<p class="meta">{{ t("segment.parts") }}: {{ Current.SegmentLabels | join(", ") }}</p>{% endif %}
 {% if Current.LinkNote %}<p class="meta">{{ t("field.note") }}: {{ Current.LinkNote }}</p>{% endif %}
 {% if Mock.RecordTake %}{% include "recorder.html" %}{% endif %}
@@ -25,7 +25,7 @@
 <div class="section-head"><h2>{{ t("mock.played") }}</h2><span class="meta">{{ Past | length }}</span></div>
 <div class="stat-rows">
 {% for it in Past %}
-<div class="stat-row"><span class="stat-name">{{ it.Position }}. {{ it.Title }}{% if it.Movement %} · {{ it.Movement }}{% endif %}</span><span class="meta">{% if it.Optional %}<span class="badge">{{ t("link.optional") }}</span> {% endif %}{{ it.Note }}</span><span class="badge">{{ t("session.security", it.Confidence) }}</span></div>
+<div class="stat-row mock-played"><span class="stat-name">{{ it.Position }}. {{ it.Title }}{% if it.Movement %} · {{ it.Movement }}{% endif %}</span><span class="meta">{% if it.Optional %}<span class="badge">{{ t("link.optional") }}</span> {% endif %}{{ it.Note }}</span><span class="badge">{{ t("session.security", it.Confidence) }}</span></div>
 {% endfor %}
 </div>
 </section>

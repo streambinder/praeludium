@@ -142,6 +142,7 @@
   "prep.label": "Confidence %d%%",
   "prepmap.aria_all": "Confidence map of the pieces",
   "prepmap.aria_audition": "Confidence map of this audition's pieces",
+  "prepmap.hidden": "+ %d hidden",
   "prepmap.legend": "low confidence → high confidence · size reflects difficulty (1–5)",
   "prepmap.legend_diary": "low confidence → high confidence · size reflects difficulty (1–5), tunable in ",
   "prepmap.meta": {

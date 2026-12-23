@@ -45,6 +45,8 @@ pub struct PrepTile {
     pub corner: String, // CSS classes for tiles on the map corners
     #[serde(rename = "Optional")]
     pub optional: bool, // true when the tile is a choice for the scoped audition
+    #[serde(rename = "Hidden")]
+    pub hidden: i64, // cluster members hidden behind the leader
 }
 
 /// Marker note of a mock observation in a merged list: a rated
@@ -364,11 +366,36 @@ impl App {
                 }
                 let members: Vec<&PrepTile> =
                     tiles.iter().filter(|m| ids.contains(&m.piece_id)).collect();
-                let label = members
+                // A leader stands out only with the unique
+                // highest preparation above zero; any tie shows
+                // every member, one per line.
+                let best = members
+                    .iter()
+                    .map(|m| m.prep)
+                    .fold(f64::NEG_INFINITY, f64::max);
+                let leaders: Vec<&&PrepTile> = members.iter().filter(|m| m.prep == best).collect();
+                let leader = if best > 0.0 && leaders.len() == 1 {
+                    Some(*leaders[0])
+                } else {
+                    None
+                };
+                let all_labels = members
                     .iter()
                     .map(|m| m.label.as_str())
                     .collect::<Vec<_>>()
                     .join(" / ");
+                let (label, piece_id, hidden) = match leader {
+                    Some(l) => (l.label.clone(), l.piece_id, members.len() as i64 - 1),
+                    None => (
+                        members
+                            .iter()
+                            .map(|m| m.label.as_str())
+                            .collect::<Vec<_>>()
+                            .join("\n"),
+                        ids[0],
+                        0,
+                    ),
+                };
                 let difficulty = members.iter().map(|m| m.difficulty).max().unwrap_or(1);
                 let level = members.iter().map(|m| m.level).max().unwrap_or(0);
                 let sessions: i64 = members.iter().map(|m| m.sessions).sum();
@@ -387,7 +414,7 @@ impl App {
                     .fold(f64::NEG_INFINITY, f64::max);
                 let mut title = format!(
                     "{}\n{} · {} · {}",
-                    label,
+                    all_labels,
                     tr(lang, "prepmap.tile_difficulty", &[FmtArg::Int(difficulty)]),
                     tr_plural(lang, "sessions.count", sessions, &[]),
                     dur(minutes)
@@ -403,8 +430,9 @@ impl App {
                     );
                 }
                 merged.push(PrepTile {
-                    piece_id: ids[0],
+                    piece_id,
                     label,
+                    hidden,
                     difficulty,
                     level,
                     sessions,
@@ -787,9 +815,52 @@ mod tests {
             .iter()
             .find(|t| t.optional && t.rated)
             .expect("merged rated pool tile");
-        assert!(merged.label.contains(" / "));
-        assert!(merged.piece_id == p1 || merged.piece_id == p2);
+        // The practiced member leads: its label alone, the
+        // other member hidden behind the count chip.
+        assert_eq!(merged.label, "Comp — One");
+        assert_eq!(merged.piece_id, p1);
+        assert_eq!(merged.hidden, 1);
+        assert!(merged.title.contains("Comp — One / Comp — Two"));
         assert_eq!(merged.title.matches('·').count(), 3);
+    }
+
+    #[test]
+    fn pool_tile_without_leader_lists_every_member() {
+        let app = test_app();
+        let (aid, _p1, p2) = seed_pool(&app);
+        // Equal preparation on both members: no leader.
+        {
+            let db = app.db.lock().unwrap();
+            db.execute(
+                "INSERT INTO sessions (date, piece_id, minutes, confidence, note) VALUES ('2026-10-13', ?, 30, 4, '')",
+                rusqlite::params![p2],
+            )
+            .unwrap();
+        }
+        let selected: std::collections::HashSet<i64> = [aid].into_iter().collect();
+        let tiles = app
+            .prep_tiles_for("2026-10-14", PREP_BIAS_DESKTOP, Some(&selected), "en")
+            .unwrap();
+        let merged = tiles.iter().find(|t| t.optional).expect("merged pool tile");
+        assert_eq!(merged.label, "Comp — One\nComp — Two");
+        assert_eq!(merged.hidden, 0);
+    }
+
+    #[test]
+    fn pool_tile_all_zero_lists_every_member() {
+        let app = test_app();
+        let (aid, _p1, _p2) = seed_pool(&app);
+        {
+            let db = app.db.lock().unwrap();
+            db.execute("DELETE FROM sessions", []).unwrap();
+        }
+        let selected: std::collections::HashSet<i64> = [aid].into_iter().collect();
+        let tiles = app
+            .prep_tiles_for("2026-10-14", PREP_BIAS_DESKTOP, Some(&selected), "en")
+            .unwrap();
+        let merged = tiles.iter().find(|t| t.optional).expect("merged pool tile");
+        assert_eq!(merged.label, "Comp — One\nComp — Two");
+        assert_eq!(merged.hidden, 0);
     }
 
     /// Two pieces in one choice, one practiced: the pool tile

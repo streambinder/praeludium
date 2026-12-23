@@ -142,6 +142,7 @@
   "prep.label": "Sicurezza %d%%",
   "prepmap.aria_all": "Mappa di sicurezza dei pezzi",
   "prepmap.aria_audition": "Mappa di sicurezza dei pezzi di questo concorso",
+  "prepmap.hidden": "+ %d nascosti",
   "prepmap.legend": "poca sicurezza → molta sicurezza · la dimensione riflette la difficoltà (1–5)",
   "prepmap.legend_diary": "poca sicurezza → molta sicurezza · la dimensione riflette la difficoltà (1–5), tarabile in ",
   "prepmap.meta": {
