@@ -142,6 +142,7 @@
   "prep.label": "Sicherheit %d%%",
   "prepmap.aria_all": "Sicherheitskarte der Stücke",
   "prepmap.aria_audition": "Sicherheitskarte der Stücke dieses Probespiels",
+  "prepmap.hidden": "+ %d ausgeblendet",
   "prepmap.legend": "wenig Sicherheit → viel Sicherheit · die Größe spiegelt die Schwierigkeit (1–5)",
   "prepmap.legend_diary": "wenig Sicherheit → viel Sicherheit · die Größe spiegelt die Schwierigkeit (1–5), einstellbar unter ",
   "prepmap.meta": {

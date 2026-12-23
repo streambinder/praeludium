@@ -1780,6 +1780,18 @@ a:hover {
 
 /* The choice badge on a tile: a small pill under the label,
   clipped with the rest of the tile when the tile is tiny. */
+.ptile span.ptile-label {
+  white-space: pre-line;
+}
+
+.ptile span.ptile-badges {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 4px;
+  padding: 0;
+}
+
 .ptile span.ptile-badge {
   display: inline-flex;
   font-size: clamp(7px, 9cqw, 0.7rem);
@@ -1791,6 +1803,15 @@ a:hover {
   background: rgb(138 90 46 / 10%);
   color: var(--accent-deep);
   border: 1px solid rgb(138 90 46 / 22%);
+}
+
+/* On the dark green of a well-prepared tile the badge needs a
+  solid light ground to stay readable. */
+.ptile.lv3 span.ptile-badge,
+.ptile.lv4 span.ptile-badge {
+  background: rgb(255 252 240 / 92%);
+  color: #5a3d1e;
+  border-color: rgb(90 61 30 / 45%);
 }
 
 /* Map corners: round the outer corner of the corner tiles. */
@@ -1974,6 +1995,23 @@ a:hover {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* Played mock rows: the piece name takes every free pixel
+  before the note and the security chip. */
+.stat-row.mock-played {
+  grid-template-columns: minmax(0, 1fr) auto auto;
+}
+
+/* The choice badge floats at the top right of the current
+  piece panel, level with the title. */
+.mock-current-head {
+  align-items: center;
+}
+
+.mock-current-head .badge {
+  margin-left: auto;
+  flex-shrink: 0;
 }
 
 .stat-track {

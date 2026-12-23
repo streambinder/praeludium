@@ -142,6 +142,7 @@
   "prep.label": "Confiance %d%%",
   "prepmap.aria_all": "Carte de confiance des morceaux",
   "prepmap.aria_audition": "Carte de confiance des morceaux de cette audition",
+  "prepmap.hidden": "+ %d masqués",
   "prepmap.legend": "peu de confiance → pleine confiance · la taille reflète la difficulté (1–5)",
   "prepmap.legend_diary": "peu de confiance → pleine confiance · la taille reflète la difficulté (1–5), réglable dans ",
   "prepmap.meta": {
