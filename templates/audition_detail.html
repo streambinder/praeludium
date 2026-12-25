@@ -79,7 +79,7 @@
 {% for m in Mocks %}
 <article class="card reveal">
 <div class="card-head"><strong><a class="card-link" href="/auditions/{{ Audition.ID }}/mock/{{ m.ID }}">{{ dateIT(m.Date) }}</a></strong>
-<span class="meta">{% if m.RoundName %}{{ m.RoundName }} · {% endif %}{{ t("mock.progress", m.Rated, m.Items | length) }}{% if m.Rated %} · {{ t("mock.mean", m.MeanText) }}{% endif %}</span></div>
+<span class="meta">{% if m.RoundName %}{{ m.RoundName }} · {% endif %}{{ t("mock.progress", m.Rated, (m.Items | length) - m.Skipped) }}{% if m.Skipped %} · {{ t("mock.skipped_count", m.Skipped) }}{% endif %}{% if m.Rated %} · {{ t("mock.mean", m.MeanText) }}{% endif %}</span></div>
 </article>
 {% endfor %}
 </div>

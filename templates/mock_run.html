@@ -3,7 +3,7 @@
 <div class="page-head">
 <span class="overline">{{ t("mock.title") }} · {{ dateIT(Mock.Date) }}{% if Mock.RoundName %} · {{ Mock.RoundName }}{% endif %}</span>
 <h1>{{ Audition.Name }}</h1>
-<p class="meta">{{ t("mock.progress", Mock.Rated, Mock.Items | length) }}</p>
+<p class="meta">{{ t("mock.progress", Mock.Rated, (Mock.Items | length) - Mock.Skipped) }}{% if Mock.Skipped %} · {{ t("mock.skipped_count", Mock.Skipped) }}{% endif %}</p>
 </div>
 
 {% if Current %}
@@ -19,13 +19,14 @@
 <label>{{ t("field.note") }} <input type="text" name="note"></label>
 <div class="row btns"><button type="submit">{% if LastStep %}{{ t("mock.finish") }}{% else %}{{ t("mock.next") }}{% endif %}</button></div>
 </form>
+<form method="post" action="/auditions/{{ Audition.ID }}/mock/{{ Mock.ID }}/skip" class="inline"><input type="hidden" name="item_id" value="{{ Current.ID }}"><button class="secondary" type="submit">{{ t("mock.skip") }}</button></form>
 </section>
 {% if Past %}
 <section class="panel reveal">
 <div class="section-head"><h2>{{ t("mock.played") }}</h2><span class="meta">{{ Past | length }}</span></div>
 <div class="stat-rows">
 {% for it in Past %}
-<div class="stat-row mock-played"><span class="stat-name">{{ it.Position }}. {{ it.Title }}{% if it.Movement %} · {{ it.Movement }}{% endif %}</span><span class="meta">{% if it.Optional %}<span class="badge">{{ t("link.optional") }}</span> {% endif %}{{ it.Note }}</span><span class="badge">{{ t("session.security", it.Confidence) }}</span></div>
+<div class="stat-row mock-played"><span class="stat-name">{{ it.Position }}. {{ it.Title }}{% if it.Movement %} · {{ it.Movement }}{% endif %}</span><span class="meta">{% if it.Optional %}<span class="badge">{{ t("link.optional") }}</span> {% endif %}{{ it.Note }}</span>{% if it.Skipped %}<span class="badge">{{ t("mock.skipped") }}</span>{% else %}<span class="badge">{{ t("session.security", it.Confidence) }}</span><form method="post" action="/auditions/{{ Audition.ID }}/mock/{{ Mock.ID }}/skip" class="inline"><input type="hidden" name="item_id" value="{{ it.ID }}"><button class="secondary" type="submit">{{ t("mock.skip") }}</button></form>{% endif %}</div>
 {% endfor %}
 </div>
 </section>
@@ -37,10 +38,11 @@
 {% for it in Mock.Items %}
 <article class="card reveal">
 <div class="card-head"><strong>{{ it.Position }}. <a class="card-link" href="/diary/piece/{{ it.PieceID }}">{{ it.Title }}</a></strong>
-<span class="badge">{{ t("session.security", it.Confidence) }}</span></div>
+{% if it.Skipped %}<span class="badge">{{ t("mock.skipped") }}</span>{% else %}<span class="badge">{{ t("session.security", it.Confidence) }}</span>{% endif %}</div>
 {% if it.Movement or it.Optional %}<div class="meta">{% if it.Movement %}{{ it.Movement }} {% endif %}{% if it.Optional %}<span class="badge">{{ t("link.optional") }}</span>{% endif %}</div>{% endif %}
 {% if it.Note %}<div class="meta">{{ it.Note }}</div>{% endif %}
 {% for r in ItemRecordings[it.ID|string] %}<audio controls preload="none" src="/recordings/{{ r.Rec.ID }}/audio"></audio>{% endfor %}
+{% if not it.Skipped %}<form method="post" action="/auditions/{{ Audition.ID }}/mock/{{ Mock.ID }}/skip" class="inline"><input type="hidden" name="item_id" value="{{ it.ID }}"><button class="secondary" type="submit">{{ t("mock.mark_skipped") }}</button></form>{% endif %}
 </article>
 {% endfor %}
 </div>

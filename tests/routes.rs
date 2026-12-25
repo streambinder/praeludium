@@ -393,6 +393,155 @@ async fn mock_flow() {
 }
 
 #[tokio::test]
+async fn mock_skip_current_and_rated() {
+    let (r, app) = test_app();
+    let aid = seed_audition(&app, "Skip Cup", "2027-02-01", 3);
+    for composer in ["Alpha", "Beta", "Gamma"] {
+        let pid = seed_piece(&app, composer, "Piece", "excerpt", 3);
+        link(&app, pid, aid);
+    }
+    let resp = r
+        .clone()
+        .oneshot(form_req(&format!("/auditions/{aid}/mock"), "mode=all"))
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::SEE_OTHER);
+    let items = app.mock_by_id(1).unwrap().items;
+    assert_eq!(items.len(), 3);
+    // The run page offers the skip button for the current piece.
+    let resp = r
+        .clone()
+        .oneshot(req("GET", &format!("/auditions/{aid}/mock/1")))
+        .await
+        .unwrap();
+    assert!(body_string(resp).await.contains("/skip"));
+    // Skip the current piece: the mock advances, no rating.
+    let resp = r
+        .clone()
+        .oneshot(form_req(
+            &format!("/auditions/{aid}/mock/1/skip"),
+            &format!("item_id={}", items[0].id),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::SEE_OTHER);
+    // A skipped item cannot take a rating afterwards.
+    let resp = r
+        .clone()
+        .oneshot(form_req(
+            &format!("/auditions/{aid}/mock/1/rate"),
+            &format!("item_id={}&confidence=5", items[0].id),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::SEE_OTHER);
+    // Rate the second piece, then skip it retroactively: the
+    // rating clears and the piece leaves every consumer.
+    for form in [format!("item_id={}&confidence=3&note=weak", items[1].id)] {
+        let resp = r
+            .clone()
+            .oneshot(form_req(&format!("/auditions/{aid}/mock/1/rate"), &form))
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::SEE_OTHER);
+    }
+    assert_eq!(app.mock_by_id(1).unwrap().rated, 1);
+    let resp = r
+        .clone()
+        .oneshot(form_req(
+            &format!("/auditions/{aid}/mock/1/skip"),
+            &format!("item_id={}", items[1].id),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::SEE_OTHER);
+    let mock = app.mock_by_id(1).unwrap();
+    assert_eq!(mock.rated, 0);
+    assert_eq!(mock.skipped, 2);
+    assert!(mock.items[0].skipped && mock.items[1].skipped);
+    assert_eq!(mock.items[1].confidence, 0);
+    assert_eq!(mock.items[1].note, "");
+    assert!(
+        app.mock_observations(items[1].piece_id, Some(aid))
+            .unwrap()
+            .is_empty(),
+        "a skipped piece feeds no preparation observation"
+    );
+    // Rate the last piece: the mock completes, progress counts
+    // rated over non-skipped, the summary marks the skips.
+    let resp = r
+        .clone()
+        .oneshot(form_req(
+            &format!("/auditions/{aid}/mock/1/rate"),
+            &format!("item_id={}&confidence=4", items[2].id),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::SEE_OTHER);
+    let resp = r
+        .clone()
+        .oneshot(req("GET", &format!("/auditions/{aid}/mock/1")))
+        .await
+        .unwrap();
+    let body = body_string(resp).await;
+    assert!(body.contains("1 of 1"), "progress excludes skips: {body}");
+    assert!(body.contains("2 skipped"), "skipped count shows");
+    assert!(
+        body.contains("Mark as skipped"),
+        "the summary button marks, it does not skip"
+    );
+    // The diary day card counts the same way.
+    let today = praeludium::db::today_str();
+    let resp = r
+        .clone()
+        .oneshot(req("GET", &format!("/diary/day/{today}")))
+        .await
+        .unwrap();
+    let body = body_string(resp).await;
+    assert!(body.contains("1 of 1"), "day card progress: {body}");
+    assert!(body.contains("2 skipped"), "day card skipped count");
+    // Skipping the last rated piece leaves no diary mock.
+    let resp = r
+        .clone()
+        .oneshot(form_req(
+            &format!("/auditions/{aid}/mock/1/skip"),
+            &format!("item_id={}", items[2].id),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::SEE_OTHER);
+    let resp = r
+        .clone()
+        .oneshot(req("GET", &format!("/diary/day/{today}")))
+        .await
+        .unwrap();
+    let body = body_string(resp).await;
+    assert!(
+        !body.contains(&format!("/auditions/{aid}/mock/1")),
+        "an all-skipped mock leaves no diary entry"
+    );
+    // A bad item and a foreign mock fail cleanly.
+    let resp = r
+        .clone()
+        .oneshot(form_req(
+            &format!("/auditions/{aid}/mock/1/skip"),
+            "item_id=abc",
+        ))
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+    let resp = r
+        .clone()
+        .oneshot(form_req(
+            &format!("/auditions/{aid}/mock/9/skip"),
+            "item_id=1",
+        ))
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
 async fn legacy_redirects_and_static() {
     let r = test_router();
     let resp = r.clone().oneshot(req("GET", "/pezzi")).await.unwrap();
