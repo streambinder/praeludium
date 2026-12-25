@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-25
 
-**Status**: Ratified 2026-12-25
+**Status**: Complete
 
 **Input**: During a mock simulation the user can skip the
 current piece and mark it as skipped, so the piece does not

@@ -21,7 +21,7 @@
 - [x] T007 Unit and route tests: skip current, skip rated,
       all skipped, diary and preparation exclusion
 - [x] T008 Full gate green (fmt, clippy, test, coverage >= 90%, prettier, codespell)
-- [ ] T009 Push, branch CI green on the exact head, one PR,
+- [x] T009 Push, branch CI green on the exact head, one PR,
       one signed commit
-- [ ] T010 Merge (user go-ahead), master run green, live
+- [x] T010 Merge (user go-ahead), master run green, live
       verification, converge
