@@ -51,7 +51,7 @@
 <div class="section-head"><h2>{{ t("mock.history") }}</h2><span class="meta">{{ Mocks | length }}</span></div>
 {% if Mocks %}
 <div class="stat-rows">
-{% for m in Mocks %}<div class="stat-row"><span class="stat-name"><a href="/auditions/{{ Audition.ID }}/mock/{{ m.ID }}">{{ dateIT(m.Date) }}{% if m.RoundName %} · {{ m.RoundName }}{% endif %}</a></span><span class="stat-val">{{ t("mock.progress", m.Rated, m.Items | length) }}{% if m.Rated %} · {{ t("mock.mean", m.MeanText) }}{% endif %}</span></div>{% endfor %}
+{% for m in Mocks %}<div class="stat-row"><span class="stat-name"><a href="/auditions/{{ Audition.ID }}/mock/{{ m.ID }}">{{ dateIT(m.Date) }}{% if m.RoundName %} · {{ m.RoundName }}{% endif %}</a></span><span class="stat-val">{{ t("mock.progress", m.Rated, (m.Items | length) - m.Skipped) }}{% if m.Skipped %} · {{ t("mock.skipped_count", m.Skipped) }}{% endif %}{% if m.Rated %} · {{ t("mock.mean", m.MeanText) }}{% endif %}</span></div>{% endfor %}
 </div>
 {% else %}<p class="empty">{{ t("mock.empty") }}</p>{% endif %}
 </section>

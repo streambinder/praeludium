@@ -2426,8 +2426,11 @@ pub struct DayMock {
     pub round_name: String,
     #[serde(rename = "Rated")]
     pub rated: i64,
+    /// Items that are not skipped.
     #[serde(rename = "Total")]
     pub total: i64,
+    #[serde(rename = "Skipped")]
+    pub skipped: i64,
     /// Localized mean rating.
     #[serde(rename = "Mean")]
     pub mean: String,
@@ -2639,8 +2642,10 @@ pub async fn handle_diary_day(
         let db = app.db.lock().unwrap_or_else(|p| p.into_inner());
         let prepared = db.prepare(
             "SELECT m.audition_id, m.id, au.name, COALESCE(rd.name, ''),
-			COUNT(CASE WHEN mi.confidence > 0 THEN 1 END), COUNT(mi.id),
-			COALESCE(SUM(mi.confidence), 0)
+			COUNT(CASE WHEN mi.confidence > 0 THEN 1 END),
+			COUNT(CASE WHEN mi.note <> 'skipped' THEN 1 END),
+			COUNT(CASE WHEN mi.note = 'skipped' THEN 1 END),
+			COALESCE(SUM(CASE WHEN mi.confidence > 0 THEN mi.confidence END), 0)
 			FROM mocks m
 			JOIN auditions au ON au.id = m.audition_id
 			LEFT JOIN audition_rounds rd ON rd.id = m.round_id
@@ -2653,7 +2658,7 @@ pub async fn handle_diary_day(
             Ok(mut stmt) => match stmt
                 .query_map(params![date], |row| {
                     let rated: i64 = row.get(4)?;
-                    let conf: i64 = row.get(6)?;
+                    let conf: i64 = row.get(7)?;
                     Ok(DayMock {
                         audition_id: row.get(0)?,
                         mock_id: row.get(1)?,
@@ -2661,6 +2666,7 @@ pub async fn handle_diary_day(
                         round_name: row.get(3)?,
                         rated,
                         total: row.get(5)?,
+                        skipped: row.get(6)?,
                         mean: crate::i18n::decimal(&lang, conf as f64 / rated as f64),
                     })
                 })
@@ -3452,15 +3458,24 @@ pub async fn handle_mock_run(
         mock: m.clone(),
         ..Default::default()
     };
-    data.current = m.items.iter().find(|it| it.confidence == 0).cloned();
+    data.current = m
+        .items
+        .iter()
+        .find(|it| it.confidence == 0 && !it.skipped)
+        .cloned();
     data.past = m
         .items
         .iter()
-        .filter(|it| it.confidence > 0)
+        .filter(|it| it.confidence > 0 || it.skipped)
         .cloned()
         .collect();
     data.done = data.current.is_none();
-    data.last_step = data.current.is_some() && m.rated == m.items.len() as i64 - 1;
+    let pending = m
+        .items
+        .iter()
+        .filter(|it| it.confidence == 0 && !it.skipped)
+        .count();
+    data.last_step = pending == 1;
     data.mean_label = crate::i18n::decimal(&lang, m.mean);
     if let Some(current) = &data.current {
         match app.get_piece(current.piece_id) {
@@ -3516,8 +3531,50 @@ pub async fn handle_mock_rate(
     let result = {
         let db = app.db.lock().unwrap_or_else(|p| p.into_inner());
         db.execute(
-            "UPDATE mock_items SET confidence=?, note=? WHERE id=? AND mock_id=? AND confidence=0",
+            "UPDATE mock_items SET confidence=?, note=? WHERE id=? AND mock_id=? AND confidence=0 AND note <> 'skipped'",
             params![conf, form.get("note").trim(), item_id, mock_id],
+        )
+    };
+    match result {
+        Ok(_) => see_other(&format!("/auditions/{}/mock/{}", c.id, mock_id)),
+        Err(e) => err500(&e),
+    }
+}
+
+/// Mark one item as skipped: the note marker with no
+/// rating, as study sessions mark a skip. The action serves
+/// the current piece during the run and a rated piece from
+/// the history or the summary; a rating and its note clear.
+/// A skipped item moves no preparation, diary, coverage, or
+/// mean value, because every consumer gates on a rating.
+pub async fn handle_mock_skip(
+    State(app): State<Shared>,
+    Path((id, mock_id_raw)): Path<(String, String)>,
+    req: axum::extract::Request,
+) -> Response {
+    let c = match app.audition_or_404(&id, &today_str()) {
+        Ok(c) => c,
+        Err(r) => return r,
+    };
+    let Ok(mock_id) = mock_id_raw.parse::<i64>() else {
+        return not_found();
+    };
+    match app.mock_by_id(mock_id) {
+        Ok(m) if m.audition_id == c.id => {}
+        _ => return not_found(),
+    }
+    let (_headers, _q, form) = match form_of(req).await {
+        Ok(v) => v,
+        Err(r) => return r,
+    };
+    let Ok(item_id) = form.get("item_id").parse::<i64>() else {
+        return text_error(StatusCode::BAD_REQUEST, "bad item");
+    };
+    let result = {
+        let db = app.db.lock().unwrap_or_else(|p| p.into_inner());
+        db.execute(
+            "UPDATE mock_items SET confidence=0, note=? WHERE id=? AND mock_id=?",
+            params![crate::db::NOTE_SKIPPED, item_id, mock_id],
         )
     };
     match result {
@@ -3950,6 +4007,7 @@ pub fn router(app: Shared) -> axum::Router {
         )
         .route("/auditions/{id}/mock/{mockID}", get(handle_mock_run))
         .route("/auditions/{id}/mock/{mockID}/rate", post(handle_mock_rate))
+        .route("/auditions/{id}/mock/{mockID}/skip", post(handle_mock_skip))
         .route(
             "/auditions/{id}/mock/{mockID}/delete",
             post(handle_mock_delete),

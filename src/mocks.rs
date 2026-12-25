@@ -24,6 +24,9 @@ pub struct Mock {
     pub items: Vec<MockItem>,
     #[serde(rename = "Rated")]
     pub rated: i64,
+    /// Items marked as skipped: no rating, no effect.
+    #[serde(rename = "Skipped")]
+    pub skipped: i64,
     #[serde(rename = "Mean")]
     pub mean: f64,
     /// Localized mean, stamped by handlers that render it.
@@ -46,6 +49,9 @@ pub struct MockItem {
     pub confidence: i64,
     #[serde(rename = "Note")]
     pub note: String,
+    /// The item was skipped: note marker, confidence 0.
+    #[serde(rename = "Skipped")]
+    pub skipped: bool,
     /// Composer — work, stamped from the piece.
     #[serde(rename = "Title")]
     pub title: String,
@@ -94,13 +100,16 @@ impl App {
                 .query_map(params![m.audition_id, id], |row| {
                     let composer: String = row.get(6)?;
                     let work: String = row.get(7)?;
+                    let note: String = row.get(5)?;
+                    let skipped = note == crate::db::NOTE_SKIPPED;
                     Ok(MockItem {
                         id: row.get(0)?,
                         mock_id: row.get(1)?,
                         piece_id: row.get(2)?,
                         position: row.get(3)?,
                         confidence: row.get(4)?,
-                        note: row.get(5)?,
+                        note: if skipped { String::new() } else { note },
+                        skipped,
                         title: format!("{composer} — {work}"),
                         movement: row.get(8)?,
                         segment_labels: Vec::new(),
@@ -125,6 +134,9 @@ impl App {
         mock.items = items.clone();
         let mut sum = 0i64;
         for it in &items {
+            if it.skipped {
+                mock.skipped += 1;
+            }
             if it.confidence > 0 {
                 mock.rated += 1;
                 sum += it.confidence;
@@ -332,6 +344,40 @@ mod tests {
         assert!((mock.mean - 4.0).abs() < f64::EPSILON);
         let mocks = app.audition_mocks(aid).unwrap();
         assert_eq!(mocks.len(), 1);
+    }
+
+    #[test]
+    fn skipped_item_counts_apart_and_feeds_nothing() {
+        let (app, aid, p1, p2) = test_app();
+        {
+            let db = app.db.lock().unwrap();
+            db.execute(
+                "INSERT INTO mocks(audition_id, date, record_take) VALUES(?, '2026-10-14', 0)",
+                [aid],
+            )
+            .unwrap();
+            db.execute(
+                "INSERT INTO mock_items(mock_id, piece_id, position, confidence, note)
+                 VALUES(1, ?, 1, 0, 'skipped')",
+                [p1],
+            )
+            .unwrap();
+            db.execute(
+                "INSERT INTO mock_items(mock_id, piece_id, position, confidence)
+                 VALUES(1, ?, 2, 4)",
+                [p2],
+            )
+            .unwrap();
+        }
+        let mock = app.mock_by_id(1).unwrap();
+        assert_eq!(mock.rated, 1);
+        assert_eq!(mock.skipped, 1);
+        assert!((mock.mean - 4.0).abs() < f64::EPSILON);
+        assert!(mock.items[0].skipped);
+        assert_eq!(mock.items[0].note, "", "the marker is not a note");
+        assert!(!mock.items[1].skipped);
+        assert!(app.mock_observations(p1, Some(aid)).unwrap().is_empty());
+        assert_eq!(app.mock_observations(p2, Some(aid)).unwrap().len(), 1);
     }
 
     #[test]
