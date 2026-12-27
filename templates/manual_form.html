@@ -3,8 +3,8 @@
 <form method="post" action="/session" class="checkin" data-fresh="manual" hx-post="/session" hx-target="#main" hx-swap="innerMorph"><div class="form-error" aria-live="polite"></div>
 <div class="timer" data-manual="1" data-day="{{ Date }}">
 <span class="timer-display">0:00</span>
-<button type="button" class="btn timer-toggle" data-variant="secondary">{{ t("timer.start") }}</button>
-<button type="button" class="btn timer-done" data-variant="secondary" hidden>{{ t("timer.use") }}</button>
+<button type="button" class="btn timer-toggle" data-variant="secondary" data-size="sm">{{ t("timer.start") }}</button>
+<button type="button" class="btn timer-done" data-variant="secondary" data-size="sm" hidden>{{ t("timer.use") }}</button>
 </div>
 <div class="row">
 <label>{{ t("today.piece") }} <select class="select" name="piece_id" required>

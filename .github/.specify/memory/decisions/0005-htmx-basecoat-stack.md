@@ -49,6 +49,14 @@ and through a plain post on one handler and one
 validation, so an unreachable asset network or
 disabled JavaScript degrades to the classic flow.
 
+Owner directive, 2026-12-27: reuse the htmx 4 and
+Basecoat built-ins as much as possible. Customize
+only the palette and the font. Defaults carry every
+component the library covers, for consistency and
+for fewer untested customization error surfaces.
+Authored CSS and JavaScript remain only where no
+built-in covers the behaviour or the visual.
+
 ## Consequences
 
 - Positive: no JSON API, no client router, and no

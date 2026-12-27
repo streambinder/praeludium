@@ -1632,36 +1632,37 @@ fn strip_left_fade_appears_when_scrolled_right() {
 }
 
 #[test]
-fn select_height_matches_inputs() {
-    // Basecoat fixes the select height at 2.25rem; with the
-    // input padding and font size the text clipped. The tuning
-    // rule must keep the select at the input height.
+fn basecoat_builtins_carry_components() {
+    // Owner directive: reuse htmx and Basecoat builtins as
+    // much as possible and customize only the palette, so
+    // the authored sheet must not redefine the button,
+    // badge, select, or card child padding defaults. The
+    // nested subcard is a small Basecoat card itself, which
+    // gives it the reduced inner inset; the single authored
+    // adjustment is its outer margin, so its title lines up
+    // with single card titles.
     let css = std::fs::read_to_string("static/app.css").unwrap();
-    let at = css.rfind(".select {").unwrap();
-    let block = &css[at..at + css[at..].find('}').unwrap()];
-    assert!(block.contains("height: 2.875rem"), "select height: {block}");
+    for selector in [
+        "\n.btn {",
+        "\n.badge {",
+        "\n.select {",
+        ".card > :where(section, div, header, footer)",
+    ] {
+        assert!(!css.contains(selector), "builtin redefined: {selector}");
+    }
+    let detail = std::fs::read_to_string("templates/audition_detail_content.html").unwrap();
     assert!(
-        block.contains("padding-inline: 0.75rem 2.25rem"),
-        "chevron room: {block}"
+        detail.contains("<div class=\"card subcard\" data-size=\"sm\">"),
+        "subcard is a nested small Basecoat card"
     );
-}
-
-#[test]
-fn card_children_sit_flush_and_filters_stack_on_mobile() {
-    let css = std::fs::read_to_string("static/app.css").unwrap();
-    // Basecoat pads card child sections inline on top of the
-    // card padding; the override keeps content flush.
     assert!(
-        css.contains(".card > :where(section, div, header, footer)"),
-        "card child padding override"
+        css.contains(".card.subcard {\n  margin: 0 var(--space-s);\n  padding-inline: 0;\n}"),
+        "subcard outer margin is the one spacing adjustment"
     );
-    let at = css
-        .find(".card > :where(section, div, header, footer)")
-        .unwrap();
-    let block = &css[at..at + css[at..].find('}').unwrap()];
+    let header = std::fs::read_to_string("templates/header.html").unwrap();
     assert!(
-        block.contains("padding-inline: 0"),
-        "flush children: {block}"
+        header.contains("<nav class=\"tabs\""),
+        "desktop nav is the Basecoat tabs component"
     );
     // The pieces filter form is a grid that stacks full width
     // on mobile instead of the broken flex row.
@@ -2478,7 +2479,8 @@ async fn pool_card_on_audition_page_and_prepmap() {
     // The pool card is composite: one subcard per member, each
     // with its own head link, inside a single outer card.
     assert_eq!(
-        body.matches("<div class=\"subcard\">").count(),
+        body.matches("<div class=\"card subcard\" data-size=\"sm\">")
+            .count(),
         3,
         "pool card has one subcard per member"
     );
@@ -3298,7 +3300,8 @@ async fn san_carlo_two_choice_clusters() {
         "two pool cards"
     );
     assert_eq!(
-        body.matches("<div class=\"subcard\">").count(),
+        body.matches("<div class=\"card subcard\" data-size=\"sm\">")
+            .count(),
         5,
         "pool cards have five subcards in total"
     );
@@ -3423,7 +3426,8 @@ async fn santa_cecilia_piatti_cluster() {
         "one pool card"
     );
     assert_eq!(
-        body.matches("<div class=\"subcard\">").count(),
+        body.matches("<div class=\"card subcard\" data-size=\"sm\">")
+            .count(),
         4,
         "pool card has four subcards"
     );
@@ -3465,7 +3469,8 @@ async fn la_fenice_concerto_pool() {
         "one pool card on La Fenice"
     );
     assert_eq!(
-        body.matches("<div class=\"subcard\">").count(),
+        body.matches("<div class=\"card subcard\" data-size=\"sm\">")
+            .count(),
         2,
         "pool card has two subcards"
     );

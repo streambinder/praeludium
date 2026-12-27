@@ -20,7 +20,7 @@
 <div class="hero-stat"><span class="num" data-count="{{ PlanTotal }}">{{ PlanTotal }}</span><span class="lbl">{{ t("today.in_plan") }}</span></div>
 <div class="hero-stat"><span class="num" data-count="{{ Logged }}">{{ dur(Logged) }}</span><span class="lbl">{{ t("today.logged_today") }}</span></div>
 </div>
-<div class="budget-bar" role="img" aria-label="{{ t("today.bar_aria", dur(Logged), dur(Budget)) }}"><span style="--w: {{ BudgetPct }}%"></span></div>
+<div class="progress" role="img" aria-label="{{ t("today.bar_aria", dur(Logged), dur(Budget)) }}"><span style="width: {{ BudgetPct }}%"></span></div>
 <p class="hero-bar-note">{{ t("today.bar_note", LoggedPct) }}</p>
 </section>
 
@@ -47,17 +47,17 @@
 <article class="card base-card reveal">
 <div class="card-head"><strong><a class="card-link" href="/diary/piece/{{ bp.ID }}">{{ bp.Composer }} — {{ bp.Work }}</a></strong></div>
 <div class="meta movement-row"><span class="badge kind">{{ kindLabel(bp.Kind) }}</span>{% if bp.Movement %}<span>{{ bp.Movement }}</span>{% endif %}</div>
-{% if bp.Auditions %}<div class="chips">{% for c in bp.Auditions %}<span class="chip">{{ c.Name }}<span class="prep-pin" tabindex="0" aria-label="{{ t("prep.label", pct(c.Prep)) }}"><span class="prep-dot lv{{ c.Level }}"></span><span class="pin-tip" aria-hidden="true">{{ t("prep.label", pct(c.Prep)) }}</span></span></span>{% endfor %}</div>{% endif %}
-<form method="post" action="/pieces/{{ bp.ID }}/baseline" class="diff-row" hx-post="/pieces/{{ bp.ID }}/baseline" hx-target="closest article" hx-swap="outerHTML"><div class="form-error" aria-live="polite"></div><label>{{ t("field.security") }} <input type="range" class="input base-slider" name="confidence" min="0" max="5" step="1" value="0"> <output>{{ t("today.to_declare") }}</output></label><button type="submit" class="btn base-save">{{ t("common.save") }}</button></form>
+{% if bp.Auditions %}<div class="chips">{% for c in bp.Auditions %}<span class="badge" data-variant="outline">{{ c.Name }}<span class="prep-pin" tabindex="0" aria-label="{{ t("prep.label", pct(c.Prep)) }}"><span class="prep-dot lv{{ c.Level }}"></span><span class="pin-tip" aria-hidden="true">{{ t("prep.label", pct(c.Prep)) }}</span></span></span>{% endfor %}</div>{% endif %}
+<form method="post" action="/pieces/{{ bp.ID }}/baseline" class="diff-row" hx-post="/pieces/{{ bp.ID }}/baseline" hx-target="closest article" hx-swap="outerHTML"><div class="form-error" aria-live="polite"></div><label>{{ t("field.security") }} <input type="range" class="input base-slider" name="confidence" min="0" max="5" step="1" value="0"> <output>{{ t("today.to_declare") }}</output></label><button type="submit" class="btn base-save" data-size="sm">{{ t("common.save") }}</button></form>
 </article>
 {% endfor %}
 </section>
 {% else %}
 {% if HasAvailability %}
 {% if NoBudget %}
-<section class="card panel reveal"><p class="empty-state">{{ t("today.no_budget") }}</p></section>
+<section class="card panel reveal"><p class="empty">{{ t("today.no_budget") }}</p></section>
 {% elif not Items %}
-<section class="card panel reveal"><p class="empty-state">{{ t("today.empty_plan_pre") }}<a href="/pieces">{{ t("nav.pieces") }}</a>{{ t("today.empty_plan_post") }}</p></section>
+<section class="card panel reveal"><p class="empty">{{ t("today.empty_plan_pre") }}<a href="/pieces">{{ t("nav.pieces") }}</a>{{ t("today.empty_plan_post") }}</p></section>
 {% else %}
 {% if OpenCount %}
 <section>
@@ -72,7 +72,7 @@
 </div>
 {% if it.Pool %}<div class="meta movement-row"><span class="badge">{{ t("link.optional") }}</span></div>{% else %}<div class="meta movement-row"><span class="badge kind">{{ kindLabel(it.Piece.Kind) }}</span>{% if it.Piece.Movement %}<span>{{ it.Piece.Movement }}</span>{% endif %}</div>{% endif %}
 {% if it.Segments %}<div class="meta">{{ t("segment.parts") }}: {% for seg in it.Segments %}{% if not loop.first %}, {% endif %}{{ seg.Label }}{% endfor %}</div>{% endif %}
-{% if it.Upcoming %}<div class="chips">{% for c in it.Upcoming %}<span class="chip">{{ c.Name }}<span class="prep-pin" tabindex="0" aria-label="{{ t("prep.label", pct(c.Prep)) }}"><span class="prep-dot lv{{ c.Level }}"></span><span class="pin-tip" aria-hidden="true">{{ t("prep.label", pct(c.Prep)) }}</span></span></span>{% endfor %}</div>{% endif %}
+{% if it.Upcoming %}<div class="chips">{% for c in it.Upcoming %}<span class="badge" data-variant="outline">{{ c.Name }}<span class="prep-pin" tabindex="0" aria-label="{{ t("prep.label", pct(c.Prep)) }}"><span class="prep-dot lv{{ c.Level }}"></span><span class="pin-tip" aria-hidden="true">{{ t("prep.label", pct(c.Prep)) }}</span></span></span>{% endfor %}</div>{% endif %}
 <div class="slot">{{ t("today.suggested", dur(it.Minutes)) }}</div>
 <details class="reason"><summary>{{ t("today.why", f1(it.Score)) }}</summary>
 <div class="details-body">
@@ -93,8 +93,8 @@
 <div class="timer" data-manual="1" data-piece="{{ it.Piece.ID }}" data-day="{{ Date }}" data-suggested="{{ it.Minutes }}">{% else %}<input type="hidden" name="piece_id" value="{{ it.Piece.ID }}">
 <div class="timer" data-piece="{{ it.Piece.ID }}" data-day="{{ Date }}" data-suggested="{{ it.Minutes }}">{% endif %}
 <span class="timer-display">0:00</span>
-<button type="button" class="btn timer-toggle" data-variant="secondary">{{ t("timer.start") }}</button>
-<button type="button" class="btn timer-done" data-variant="secondary" hidden>{{ t("timer.use") }}</button>
+<button type="button" class="btn timer-toggle" data-variant="secondary" data-size="sm">{{ t("timer.start") }}</button>
+<button type="button" class="btn timer-done" data-variant="secondary" data-size="sm" hidden>{{ t("timer.use") }}</button>
 </div>
 <div class="row">
 <label>{{ t("today.minutes") }} <input class="input" type="number" name="minutes" value="{{ it.Minutes }}" min="0" max="600"></label>
@@ -124,7 +124,7 @@
 <div class="card-head">
 {% if it.Pool %}<strong>{% for m in it.Pool %}{% if not loop.first %} · {% endif %}<a class="card-link" href="/diary/piece/{{ m.ID }}">{{ m.Composer }} — {{ m.Work }}</a>{% endfor %}</strong>{% else %}<strong><a class="card-link" href="/diary/piece/{{ it.Piece.ID }}">{{ it.Piece.Composer }} — {{ it.Piece.Work }}</a></strong>{% endif %}
 </div>
-{% if it.Pool %}<div class="meta movement-row"><span class="badge">{{ t("link.optional") }}</span>{% for c in it.Upcoming %}<span class="chip">{{ c.Name }}<span class="prep-pin" tabindex="0" aria-label="{{ t("prep.label", pct(c.Prep)) }}"><span class="prep-dot lv{{ c.Level }}"></span><span class="pin-tip" aria-hidden="true">{{ t("prep.label", pct(c.Prep)) }}</span></span></span>{% endfor %}</div>{% else %}<div class="meta movement-row"><span class="badge kind">{{ kindLabel(it.Piece.Kind) }}</span>{% for c in it.Upcoming %}<span class="chip">{{ c.Name }}<span class="prep-pin" tabindex="0" aria-label="{{ t("prep.label", pct(c.Prep)) }}"><span class="prep-dot lv{{ c.Level }}"></span><span class="pin-tip" aria-hidden="true">{{ t("prep.label", pct(c.Prep)) }}</span></span></span>{% endfor %}</div>{% endif %}
+{% if it.Pool %}<div class="meta movement-row"><span class="badge">{{ t("link.optional") }}</span>{% for c in it.Upcoming %}<span class="badge" data-variant="outline">{{ c.Name }}<span class="prep-pin" tabindex="0" aria-label="{{ t("prep.label", pct(c.Prep)) }}"><span class="prep-dot lv{{ c.Level }}"></span><span class="pin-tip" aria-hidden="true">{{ t("prep.label", pct(c.Prep)) }}</span></span></span>{% endfor %}</div>{% else %}<div class="meta movement-row"><span class="badge kind">{{ kindLabel(it.Piece.Kind) }}</span>{% for c in it.Upcoming %}<span class="badge" data-variant="outline">{{ c.Name }}<span class="prep-pin" tabindex="0" aria-label="{{ t("prep.label", pct(c.Prep)) }}"><span class="prep-dot lv{{ c.Level }}"></span><span class="pin-tip" aria-hidden="true">{{ t("prep.label", pct(c.Prep)) }}</span></span></span>{% endfor %}</div>{% endif %}
 {% if it.Segments %}<div class="meta">{{ t("segment.parts") }}: {% for seg in it.Segments %}{% if not loop.first %}, {% endif %}{{ seg.Label }}{% endfor %}</div>{% endif %}
 </article>
 {% endif %}{% endfor %}
@@ -134,7 +134,7 @@
 <div class="card-head">
 <strong><a class="card-link" href="/diary/piece/{{ e.P.ID }}">{{ e.P.Composer }} — {{ e.P.Work }}</a></strong>
 </div>
-<div class="meta movement-row"><span class="badge kind">{{ kindLabel(e.P.Kind) }}</span>{% for c in e.P.Auditions %}<span class="chip">{{ c.Name }}<span class="prep-pin" tabindex="0" aria-label="{{ t("prep.label", pct(c.Prep)) }}"><span class="prep-dot lv{{ c.Level }}"></span><span class="pin-tip" aria-hidden="true">{{ t("prep.label", pct(c.Prep)) }}</span></span></span>{% endfor %}</div>
+<div class="meta movement-row"><span class="badge kind">{{ kindLabel(e.P.Kind) }}</span>{% for c in e.P.Auditions %}<span class="badge" data-variant="outline">{{ c.Name }}<span class="prep-pin" tabindex="0" aria-label="{{ t("prep.label", pct(c.Prep)) }}"><span class="prep-dot lv{{ c.Level }}"></span><span class="pin-tip" aria-hidden="true">{{ t("prep.label", pct(c.Prep)) }}</span></span></span>{% endfor %}</div>
 </article>
 {% endfor %}
 {% for e in Skipped %}
@@ -143,7 +143,7 @@
 <div class="card-head">
 <strong><a class="card-link" href="/diary/piece/{{ e.P.ID }}">{{ e.P.Composer }} — {{ e.P.Work }}</a></strong>
 </div>
-<div class="meta movement-row"><span class="badge kind">{{ kindLabel(e.P.Kind) }}</span>{% for c in e.P.Auditions %}<span class="chip">{{ c.Name }}<span class="prep-pin" tabindex="0" aria-label="{{ t("prep.label", pct(c.Prep)) }}"><span class="prep-dot lv{{ c.Level }}"></span><span class="pin-tip" aria-hidden="true">{{ t("prep.label", pct(c.Prep)) }}</span></span></span>{% endfor %}</div>
+<div class="meta movement-row"><span class="badge kind">{{ kindLabel(e.P.Kind) }}</span>{% for c in e.P.Auditions %}<span class="badge" data-variant="outline">{{ c.Name }}<span class="prep-pin" tabindex="0" aria-label="{{ t("prep.label", pct(c.Prep)) }}"><span class="prep-dot lv{{ c.Level }}"></span><span class="pin-tip" aria-hidden="true">{{ t("prep.label", pct(c.Prep)) }}</span></span></span>{% endfor %}</div>
 </article>
 {% endfor %}
 </section>
