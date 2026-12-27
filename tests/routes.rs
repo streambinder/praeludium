@@ -580,7 +580,9 @@ async fn legacy_redirects_and_static() {
 /// The web app manifest carries the maskable and monochrome icons
 /// Android needs for adaptive and themed launcher icons; without
 /// it the home-screen shortcut falls back to the favicon and the
-/// system auto-themes it inverted.
+/// system auto-themes it inverted. The link opts into credentials
+/// because browsers otherwise fetch the manifest anonymously and
+/// an authenticating proxy answers 401.
 #[tokio::test]
 async fn manifest_and_launcher_icons() {
     let r = test_router();
@@ -615,8 +617,11 @@ async fn manifest_and_launcher_icons() {
     assert_eq!(resp.status(), StatusCode::OK);
     let body = body_string(resp).await;
     assert!(
-        body.contains("<link rel=\"manifest\" href=\"/static/manifest.webmanifest\">"),
-        "layout links the manifest"
+        body.contains(
+            "<link rel=\"manifest\" href=\"/static/manifest.webmanifest\" \
+             crossorigin=\"use-credentials\">"
+        ),
+        "layout links the manifest with credentials"
     );
 }
 
