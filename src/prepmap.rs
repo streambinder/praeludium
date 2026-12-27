@@ -49,6 +49,23 @@ pub struct PrepTile {
     pub hidden: i64, // cluster members hidden behind the leader
 }
 
+/// The leader of a choice cluster: the member with the unique
+/// highest preparation above zero. None when the information
+/// cannot single one out (all zero, or a tie at the top), so
+/// callers show every member instead. Shared by the preparation
+/// grid tiles and the study strip cards.
+pub fn cluster_leader_index(preps: &[f64]) -> Option<usize> {
+    let best = preps.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+    if best <= 0.0 {
+        return None;
+    }
+    let mut leaders = preps.iter().enumerate().filter(|(_, p)| **p == best);
+    match (leaders.next(), leaders.next()) {
+        (Some((index, _)), None) => Some(index),
+        _ => None,
+    }
+}
+
 /// Marker note of a mock observation in a merged list: a rated
 /// mock item read as a zero-minute confidence observation.
 pub const MOCK_NOTE: &str = "mock";
@@ -366,19 +383,8 @@ impl App {
                 }
                 let members: Vec<&PrepTile> =
                     tiles.iter().filter(|m| ids.contains(&m.piece_id)).collect();
-                // A leader stands out only with the unique
-                // highest preparation above zero; any tie shows
-                // every member, one per line.
-                let best = members
-                    .iter()
-                    .map(|m| m.prep)
-                    .fold(f64::NEG_INFINITY, f64::max);
-                let leaders: Vec<&&PrepTile> = members.iter().filter(|m| m.prep == best).collect();
-                let leader = if best > 0.0 && leaders.len() == 1 {
-                    Some(*leaders[0])
-                } else {
-                    None
-                };
+                let preps: Vec<f64> = members.iter().map(|m| m.prep).collect();
+                let leader = cluster_leader_index(&preps).map(|index| members[index]);
                 let all_labels = members
                     .iter()
                     .map(|m| m.label.as_str())
@@ -798,6 +804,14 @@ mod tests {
     fn apply_decay_keeps_score_on_unparsable_date() {
         let sessions = vec![session("not-a-date", 60, 5)];
         assert!((apply_decay(0.8, &sessions, day("2026-10-14")) - 0.8).abs() < f64::EPSILON);
+    }
+
+    #[test]
+    fn cluster_leader_needs_unique_positive_best() {
+        assert_eq!(cluster_leader_index(&[0.0, 0.5, 0.2]), Some(1));
+        assert_eq!(cluster_leader_index(&[0.5, 0.5]), None);
+        assert_eq!(cluster_leader_index(&[0.0, 0.0]), None);
+        assert_eq!(cluster_leader_index(&[]), None);
     }
 
     #[test]
