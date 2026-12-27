@@ -50,7 +50,7 @@
 {% if p.Pool %}
 <article class="card reveal pool-card">
 {% for m in p.Pool %}
-<div class="subcard">
+<div class="card subcard" data-size="sm">
 <span class="prep-pin pin-corner" tabindex="0" aria-label="{{ t("prep.label", pct(m.Prep)) }}"><span class="prep-dot lv{{ m.Level }}"></span><span class="pin-tip" aria-hidden="true">{{ t("prep.label", pct(m.Prep)) }}</span></span>
 <div class="card-head"><strong><a class="card-link" href="/diary/piece/{{ m.ID }}">{{ m.Composer }} — {{ m.Work }}</a></strong></div>
 <div class="meta movement-row"><span class="badge kind">{{ kindLabel(m.Kind) }}</span>{% if m.Movement %}<span>{{ m.Movement }}</span>{% endif %}{% for c in m.Auditions %}{% if c.ID == Audition.ID and c.RoundName %}<span class="badge">{{ c.RoundName }}</span>{% endif %}{% endfor %}<span class="badge">{{ t("link.optional") }}</span></div>
@@ -66,7 +66,7 @@
 {% for c in p.Auditions %}{% if c.ID == Audition.ID and c.Note %}<div class="meta">{{ t("field.note") }}: {{ c.Note }}</div>{% endif %}{% if c.ID == Audition.ID and c.SegmentLabels %}<div class="meta">{{ t("segment.parts") }}: {{ c.SegmentLabels | join(", ") }}</div>{% endif %}{% endfor %}
 </article>
 {% endif %}
-{% else %}<p class="empty-state">{{ t("detail.no_pieces") }}</p>{% endfor %}
+{% else %}<p class="empty">{{ t("detail.no_pieces") }}</p>{% endfor %}
 </div>
 </section>
 <section>
@@ -81,6 +81,6 @@
 </article>
 {% endfor %}
 </div>
-{% else %}<p class="empty-state">{{ t("mock.empty") }}</p>{% endif %}
+{% else %}<p class="empty">{{ t("mock.empty") }}</p>{% endif %}
 </section>
 <p><a href="/auditions">&larr; {{ t("detail.back") }}</a></p>

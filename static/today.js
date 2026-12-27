@@ -30,12 +30,12 @@
       btn.dataset.armed = "1";
       btn.dataset.label = btn.textContent;
       btn.textContent = config().skipConfirm || btn.textContent;
-      btn.classList.add("armed");
+      btn.removeAttribute("data-variant");
       setTimeout(() => {
         if (!btn.isConnected) return;
         delete btn.dataset.armed;
         btn.textContent = btn.dataset.label;
-        btn.classList.remove("armed");
+        btn.dataset.variant = "secondary";
       }, 3000);
     },
     true,

@@ -8,8 +8,8 @@
 
 {% if Chips %}
 <div class="chips map-filters">
-<a class="chip{% if TuttiOn %} on{% endif %}" href="/diary">{{ t("diary.all") }}</a>
-{% for chip in Chips %}<a class="chip{% if chip.Selected %} on{% endif %}{% if chip.Past %} muted{% endif %}" href="{{ chip.Href }}">{{ chip.Name }}<span class="prep-pin" tabindex="0" aria-label="{{ t("prep.label", pct(chip.Prep)) }}"><span class="prep-dot lv{{ chip.Level }}"></span><span class="pin-tip" aria-hidden="true">{{ t("prep.label", pct(chip.Prep)) }}</span></span></a>{% endfor %}
+<a class="badge" data-variant="{% if TuttiOn %}primary{% else %}outline{% endif %}" href="/diary">{{ t("diary.all") }}</a>
+{% for chip in Chips %}<a class="badge{% if chip.Past %} muted{% endif %}" data-variant="{% if chip.Selected %}primary{% else %}outline{% endif %}" href="{{ chip.Href }}">{{ chip.Name }}<span class="prep-pin" tabindex="0" aria-label="{{ t("prep.label", pct(chip.Prep)) }}"><span class="prep-dot lv{{ chip.Level }}"></span><span class="pin-tip" aria-hidden="true">{{ t("prep.label", pct(chip.Prep)) }}</span></span></a>{% endfor %}
 </div>
 {% endif %}
 {% if PrepMap %}
@@ -33,7 +33,7 @@
 </div>
 </section>
 {% elif Filtered %}
-<p class="empty-state">{{ t("diary.no_pieces_filter") }}</p>
+<p class="empty">{{ t("diary.no_pieces_filter") }}</p>
 {% endif %}
 
 {% if Stats.HasDist or Stats.HasWeeks or Stats.Auditions or Stats.Coverage or Stats.HasConf or Stats.HasConst %}
@@ -70,7 +70,7 @@
 <div class="section-head"><h2>{{ t("stats.aud_title") }}</h2></div>
 <p class="empty-note">{{ t("stats.aud_note") }}</p>
 <div class="stat-rows">
-{% for row in Stats.Auditions %}<div class="stat-row"><span class="stat-name">{{ row.Name }}</span><span class="stat-track"><span class="stat-fill" style="width:{{ row.Pct }}%"></span></span><span class="stat-val">{{ row.Val }}</span></div>{% endfor %}
+{% for row in Stats.Auditions %}<div class="stat-row"><span class="stat-name">{{ row.Name }}</span><span class="progress"><span style="width:{{ row.Pct }}%"></span></span><span class="stat-val">{{ row.Val }}</span></div>{% endfor %}
 </div>
 </div>
 {% endif %}
@@ -79,7 +79,7 @@
 <div class="section-head"><h2>{{ t("stats.cov_title") }}</h2></div>
 <p class="empty-note">{{ t("stats.cov_note") }}</p>
 <div class="stat-rows">
-{% for row in Stats.Coverage %}<div class="stat-row"><span class="stat-name">{{ row.Name }}</span><span class="stat-track"><span class="stat-fill cov" style="width:{{ row.Pct }}%"></span></span><span class="stat-val">{{ row.Val }}</span></div>{% endfor %}
+{% for row in Stats.Coverage %}<div class="stat-row"><span class="stat-name">{{ row.Name }}</span><span class="progress"><span class="cov" style="width:{{ row.Pct }}%"></span></span><span class="stat-val">{{ row.Val }}</span></div>{% endfor %}
 </div>
 </div>
 {% endif %}
@@ -122,7 +122,7 @@
 </div>
 </a>
 {% else %}
-<p class="empty-state">{{ t("diary.no_days") }}</p>
+<p class="empty">{{ t("diary.no_days") }}</p>
 {% endfor %}
 </div>
 {% if HasPager %}

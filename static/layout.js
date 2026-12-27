@@ -1,21 +1,9 @@
-// Layout behaviour on every page: reveal-on-scroll for
-// the budget bars, preparation tile label fitting,
-// immediate tooltips, and range output labels.
+// Layout behaviour on every page: preparation tile
+// label fitting, tooltips where the Basecoat tooltip
+// cannot reach, and range output labels.
 // Re-initialises after an htmx swap.
 (() => {
   document.documentElement.classList.add("js");
-  const io = new IntersectionObserver(
-    (entries) => {
-      for (const e of entries) {
-        if (e.isIntersecting) {
-          e.target.classList.add("in");
-          io.unobserve(e.target);
-        }
-      }
-    },
-    { threshold: 0.1, rootMargin: "0px 0px -4% 0px" },
-  );
-
   function fitTileLabels() {
     document.querySelectorAll(".ptile").forEach((tile) => {
       const span = tile.querySelector("span");
@@ -36,18 +24,15 @@
   }
 
   function init() {
-    document.querySelectorAll(".reveal:not(.in)").forEach((el) => {
-      io.observe(el);
-    });
     fitTileLabels();
   }
 
-  // Immediate tooltip: one fixed element for every
-  // [data-tooltip] target and preparation pin, shown on
-  // hover and focus with no browser title delay. Fixed
-  // positioning keeps it above cards and unclipped by
-  // any ancestor overflow; it flips below near the top
-  // edge and clamps inside the viewport.
+  // The Basecoat [data-tooltip] tooltip covers plain
+  // HTML targets. It cannot render on SVG chart points,
+  // and ancestor overflow clips it on preparation tiles
+  // and pins, so those keep one fixed element, shown on
+  // hover and focus, flipping below near the top edge
+  // and clamped inside the viewport.
   const tooltip = document.createElement("div");
   tooltip.className = "app-tooltip";
   tooltip.setAttribute("role", "tooltip");
@@ -89,7 +74,7 @@
   }
 
   function tipTarget(e) {
-    return e.target.closest?.("[data-tooltip], .prep-pin");
+    return e.target.closest?.("svg [data-tooltip], .ptile, .prep-pin");
   }
 
   document.addEventListener("mouseover", (e) => {
