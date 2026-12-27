@@ -13,8 +13,8 @@
   --accent-deep: #6e4522;
   --accent-bright: #c08b4d;
   --gold: #d9a95e;
-  --done: #2e7d4f;
-  --pin: #b3541e;
+  --done: #2a7147;
+  --pin: #a64e1c;
   --danger: #a83a2e;
   --radius: 18px;
   --radius-s: 12px;
@@ -68,7 +68,7 @@
   --accent: #2e261c;
   --secondary: #2e261c;
   --secondary-foreground: var(--accent-deep);
-  --primary: #a8743c;
+  --primary: #96652f;
   --primary-foreground: #fff8ec;
 
   color-scheme: dark;
@@ -1307,12 +1307,16 @@ label.check {
 
 /* ---------- links ---------- */
 
-a {
+/* Plain links only: component links (button, badge, tile,
+   card, brand, tabs) keep the Basecoat component color.
+   The unscoped rule painted selected chips and primary
+   buttons in the same brown as their background. */
+a:not(.btn, .badge, .ptile, .card-link, .brand, nav.tabs a) {
   color: var(--accent-deep);
   text-underline-offset: 2px;
 }
 
-a:hover {
+a:not(.btn, .badge, .ptile, .card-link, .brand, nav.tabs a):hover {
   color: var(--brand);
 }
 
@@ -1620,11 +1624,24 @@ a:hover {
 .panel:has(> .chart),
 .panel:has(> .spark) {
   padding-block: 0.95rem;
+  gap: var(--space-s);
 }
 
+/* The card gap alone spaces head, caption, chart and
+   legend: their own margins stacked on top of it left
+   large empty bands above and below every chart. */
+.panel:has(> .chart) > .section-head,
+.panel:has(> .spark) > .section-head,
 .panel:has(> .chart) .empty-note,
-.panel:has(> .spark) .empty-note {
-  margin-bottom: 0.2rem;
+.panel:has(> .spark) .empty-note,
+.panel:has(> .chart) .stats-legend {
+  margin-bottom: 0;
+  margin-top: 0;
+}
+
+.panel:has(> .chart) > .chart,
+.panel:has(> .spark) > .spark {
+  margin-top: 0;
 }
 
 .chart .bar:hover,
@@ -1917,8 +1934,15 @@ form.htmx-request button[type="submit"] {
    footers. Direct paragraphs, forms, lists, links and
    disclosures take the same inset: without the link, the
    readiness row and its progress bar ran edge to edge. */
-.card > :where(p, form, ul, ol, details, h2, h3, pre, a) {
+.card > :where(p:not(.formula, .empty), form, ul, ol, details, h2, h3, pre, a) {
   padding-inline: calc(var(--spacing, 0.25rem) * 6);
+}
+
+/* Boxed children take the inset as margin, not padding:
+   with padding their border and background ran edge to
+   edge of the card, as the settings formula box did. */
+.card > :where(.formula, .empty, .alert) {
+  margin-inline: calc(var(--spacing, 0.25rem) * 6);
 }
 
 .card {

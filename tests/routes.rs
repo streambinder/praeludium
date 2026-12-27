@@ -1668,15 +1668,34 @@ fn basecoat_builtins_carry_components() {
     // other direct children, so the readiness row and its
     // progress bar stay inside the card padding.
     assert!(
-        css.contains(".card > :where(p, form, ul, ol, details, h2, h3, pre, a)"),
+        css.contains(
+            ".card > :where(p:not(.formula, .empty), form, ul, ol, details, h2, h3, pre, a)"
+        ),
         "direct card links take the card inset"
     );
-    // The theme toggle sits at the right edge: its Basecoat
-    // tooltip aligns to the end below the button, or the
-    // centred tooltip widens the page past the viewport.
+    // Boxed direct children take the inset as margin, so
+    // their border and background stay off the card edge.
     assert!(
-        header.contains("data-side=\"bottom\" data-align=\"end\""),
-        "theme tooltip stays inside the viewport"
+        css.contains(".card > :where(.formula, .empty, .alert)"),
+        "boxed card children take the inset as margin"
+    );
+    // The authored link color covers plain links only, or
+    // it paints selected chips and primary buttons in the
+    // same brown as their background.
+    assert!(
+        css.contains("a:not(.btn, .badge, .ptile, .card-link, .brand, nav.tabs a)"),
+        "link color leaves component links to Basecoat"
+    );
+    // The theme toggle carries no tooltip: it only created
+    // visual artifacts above the navbar. The aria-label
+    // stays for assistive technology.
+    assert!(
+        !header.contains("data-tooltip"),
+        "theme toggle has no tooltip"
+    );
+    assert!(
+        header.contains("aria-label=\"{{ t(\"theme.toggle\") }}\""),
+        "theme toggle keeps its aria-label"
     );
     // The pieces filter form is a grid that stacks full width
     // on mobile instead of the broken flex row.
