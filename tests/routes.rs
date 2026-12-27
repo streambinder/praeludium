@@ -1738,6 +1738,52 @@ fn basecoat_builtins_carry_components() {
         header.contains("aria-label=\"{{ t(\"theme.toggle\") }}\""),
         "theme toggle keeps its aria-label"
     );
+    // Three colour scheme states, one icon and one
+    // aria-label each: system, light, dark.
+    for icon in ["icon-auto", "icon-sun", "icon-moon"] {
+        assert!(header.contains(icon), "theme icon {icon}");
+    }
+    for state in ["system", "light", "dark"] {
+        assert!(
+            header.contains(&format!(
+                "data-label-{state}=\"{{{{ t(\"theme.{state}\") }}}}\""
+            )),
+            "theme label {state}"
+        );
+        assert!(
+            css.contains(&format!("html[data-theme-state=\"{state}\"]")),
+            "theme icon state {state}"
+        );
+    }
+    // The cycle returns to system, which clears the
+    // stored choice and follows the system scheme live.
+    let theme = std::fs::read_to_string("static/theme.js").unwrap();
+    assert!(
+        theme.contains("system: \"light\", light: \"dark\", dark: \"system\""),
+        "theme cycle order"
+    );
+    assert!(
+        theme.contains("localStorage.removeItem(key)"),
+        "system state clears the stored choice"
+    );
+    assert!(
+        theme.contains("media.addEventListener(\"change\""),
+        "system state follows scheme changes live"
+    );
+    assert!(
+        theme.contains("dataset.themeState = current"),
+        "state published for the icon"
+    );
+    // The navbar brand mark is the æ logo asset itself,
+    // not a letter tile.
+    assert!(
+        header.contains("<img class=\"brand-mark\" src=\"/static/favicon.svg\""),
+        "brand mark reuses the logo asset"
+    );
+    assert!(
+        !header.contains("<span class=\"brand-mark\">P</span>"),
+        "no letter tile brand mark"
+    );
     // The pieces filter form is a grid that stacks full width
     // on mobile instead of the broken flex row.
     assert!(

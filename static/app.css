@@ -133,16 +133,11 @@ body {
   margin-right: auto;
 }
 
+/* The brand mark is the favicon asset itself: the æ
+   logo, same size and radius as the old letter tile. */
 .brand-mark {
-  font-family: var(--font-display);
-  font-weight: 700;
-  font-size: 1.05rem;
   width: 2rem;
   height: 2rem;
-  display: grid;
-  place-items: center;
-  color: #fff;
-  background: linear-gradient(135deg, var(--accent-deep), var(--accent-bright));
   border-radius: 0.65rem;
   box-shadow: 0 4px 12px -4px rgb(138 90 46 / 55%);
   transition: transform 0.35s cubic-bezier(0.34, 1.56, 0.64, 1);
@@ -1898,16 +1893,18 @@ form.htmx-request button[type="submit"] {
   flex: none;
 }
 
-.theme-toggle .icon-sun {
+/* One icon per colour scheme state: auto follows the
+   system, sun is explicit light, moon explicit dark.
+   Without JavaScript the auto icon shows. */
+.theme-toggle svg {
   display: none;
 }
 
-.dark .theme-toggle .icon-sun {
+html:not([data-theme-state]) .theme-toggle .icon-auto,
+html[data-theme-state="system"] .theme-toggle .icon-auto,
+html[data-theme-state="light"] .theme-toggle .icon-sun,
+html[data-theme-state="dark"] .theme-toggle .icon-moon {
   display: block;
-}
-
-.dark .theme-toggle .icon-moon {
-  display: none;
 }
 
 .dark .badge.kind {
