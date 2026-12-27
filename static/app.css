@@ -1,11 +1,13 @@
-/* praeludium — warm editorial theme */
+/* praeludium — warm editorial tokens over Basecoat.
+   Component rules come from the Basecoat bundle; this
+   file owns tokens and app-specific visuals only. */
 
 :root {
   --bg: #f6f3ec;
   --card: #fffdf8;
   --ink: #211c15;
   --ink-soft: #57503f;
-  --muted: #948a75;
+  --muted: #7d7260;
   --line: #e8e0cf;
   --accent: #8a5a2e;
   --accent-deep: #6e4522;
@@ -21,6 +23,48 @@
     0 2px 4px rgb(60 45 25 / 6%), 0 18px 44px -14px rgb(60 45 25 / 28%);
   --font-display: "Fraunces", georgia, "Times New Roman", serif;
   --font-body: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --background: var(--bg);
+  --foreground: var(--ink);
+  --card-foreground: var(--ink);
+  --popover: var(--card);
+  --popover-foreground: var(--ink);
+  --primary: var(--accent-deep);
+  --primary-foreground: #fdf6ec;
+  --secondary: #f1e9da;
+  --secondary-foreground: var(--accent-deep);
+  --muted-foreground: var(--muted);
+  --accent-foreground: var(--ink);
+  --destructive: var(--danger);
+  --border: var(--line);
+  --input: var(--line);
+  --ring: var(--accent-bright);
+  --font-sans: var(--font-body);
+
+  color-scheme: light;
+}
+
+.dark {
+  --bg: #171310;
+  --card: #221c16;
+  --ink: #f2ead9;
+  --ink-soft: #d8cbb2;
+  --muted: #b3a58c;
+  --line: #3d3327;
+  --accent: #d9a95e;
+  --accent-deep: #e8c07a;
+  --accent-bright: #c08b4d;
+  --gold: #d9a95e;
+  --done: #7fc79b;
+  --pin: #e08a4e;
+  --danger: #e08a7a;
+  --shadow: 0 1px 2px rgb(0 0 0 / 30%), 0 8px 28px -12px rgb(0 0 0 / 55%);
+  --shadow-lift: 0 2px 4px rgb(0 0 0 / 35%), 0 18px 44px -14px rgb(0 0 0 / 65%);
+  --secondary: #2e261c;
+  --secondary-foreground: var(--accent-deep);
+  --primary: #a8743c;
+  --primary-foreground: #fff8ec;
+
+  color-scheme: dark;
 }
 
 * {
@@ -60,7 +104,7 @@ body {
   z-index: 20;
   backdrop-filter: blur(14px) saturate(1.4);
   -webkit-backdrop-filter: blur(14px) saturate(1.4);
-  background: rgb(246 243 236 / 82%);
+  background: color-mix(in srgb, var(--bg) 82%, transparent);
   border-bottom: 1px solid var(--line);
 }
 
@@ -576,8 +620,8 @@ h2 {
 
 .done-card,
 .skipped-card {
-  background: #e8e8e5;
-  border-color: #d0d0ca;
+  background: color-mix(in srgb, var(--ink) 7%, var(--card));
+  border-color: var(--line);
   box-shadow: none;
 }
 
@@ -1167,7 +1211,6 @@ details[open] .details-body {
 
 /* ---------- buttons ---------- */
 
-button,
 .btn {
   position: relative;
   overflow: hidden;
@@ -1199,7 +1242,6 @@ button,
     filter 0.2s;
 }
 
-button:hover,
 .btn:hover {
   transform: translateY(-1px);
   filter: brightness(1.06);
@@ -1208,26 +1250,23 @@ button:hover,
 
 /* Keep primary link-buttons readable: the global a:hover tint would
   otherwise wash the white label out on the gradient. */
-a.btn:not(.secondary):hover {
+a.btn:not([data-variant]):hover {
   color: #fff;
 }
 
-button:active,
 .btn:active {
   transform: translateY(1px) scale(0.99);
   box-shadow: 0 3px 10px -6px rgb(138 90 46 / 70%);
 }
 
-button.secondary,
-.btn.secondary {
+.btn[data-variant="secondary"] {
   background: transparent;
   color: var(--accent-deep);
   border: 1.5px solid rgb(138 90 46 / 45%);
   box-shadow: none;
 }
 
-button.secondary:hover,
-.btn.secondary:hover {
+.btn[data-variant="secondary"]:hover {
   background: rgb(138 90 46 / 8%);
   filter: none;
 }
@@ -1309,7 +1348,7 @@ select {
   color: var(--ink);
   border: 1.5px solid var(--line);
   border-radius: var(--radius-s);
-  background: #fff;
+  background: var(--card);
   margin-top: 0.25rem;
   transition:
     border-color 0.2s,
@@ -1480,7 +1519,7 @@ label.check {
 }
 
 .spark-axis {
-  stroke: #d8cfb8;
+  stroke: var(--line);
   stroke-width: 1;
 }
 
@@ -1568,22 +1607,22 @@ label.check {
 
 /* ---------- empty states ---------- */
 
-.empty {
+.empty-state {
   text-align: center;
   padding: 2.6rem 1.5rem;
   border: 1.5px dashed var(--line);
   border-radius: var(--radius);
-  background: rgb(255 253 248 / 60%);
+  background: color-mix(in srgb, var(--card) 60%, transparent);
   color: var(--ink-soft);
 }
 
-.empty .big {
+.empty-state .big {
   font-size: 2rem;
   display: block;
   margin-bottom: 0.5rem;
 }
 
-.empty p {
+.empty-state p {
   margin: 0.3rem 0 0.9rem;
 }
 
@@ -1916,7 +1955,7 @@ a:hover {
 }
 
 .chart .axis {
-  stroke: #d8cfb8;
+  stroke: var(--line);
   stroke-width: 1;
 }
 
@@ -2112,4 +2151,125 @@ a:hover {
   stroke: #7ea26d;
   stroke-width: 1.5;
   stroke-dasharray: 7 4;
+}
+
+/* ---------- Basecoat component tuning ---------- */
+
+.btn:not([data-variant]) {
+  background: linear-gradient(
+    135deg,
+    var(--accent-deep),
+    var(--accent) 60%,
+    var(--accent-bright)
+  );
+  color: #fff;
+  box-shadow: 0 6px 18px -8px rgb(138 90 46 / 70%);
+}
+
+.dark .btn:not([data-variant]) {
+  background: linear-gradient(135deg, #8a5a2e, #a8743c 60%, #c08b4d);
+}
+
+.btn[data-variant="ghost"] {
+  box-shadow: none;
+}
+
+.input,
+.select {
+  font-size: 1rem;
+  border-radius: var(--radius-s);
+  background: var(--card);
+  color: var(--ink);
+}
+
+label .input,
+label .select {
+  margin-top: 0.25rem;
+}
+
+input.input[type="range"] {
+  width: 100%;
+  margin-top: 0.4rem;
+  cursor: pointer;
+}
+
+input.input[type="checkbox"],
+input.input[type="radio"] {
+  margin-right: 0.35rem;
+  vertical-align: -0.15rem;
+}
+
+.form-error:empty {
+  display: none;
+}
+
+.form-error {
+  margin: 0.4rem 0;
+  flex: 1 1 100%;
+}
+
+form.htmx-request button[type="submit"] {
+  opacity: 0.65;
+  pointer-events: none;
+}
+
+.theme-toggle {
+  background: transparent;
+  color: var(--ink-soft);
+  min-height: 2.5rem;
+  padding: 0.5rem;
+  flex: none;
+}
+
+.theme-toggle .icon-sun {
+  display: none;
+}
+
+.dark .theme-toggle .icon-sun {
+  display: block;
+}
+
+.dark .theme-toggle .icon-moon {
+  display: none;
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent-bright);
+  outline-offset: 2px;
+}
+
+.dark .chip {
+  background: rgb(255 248 236 / 6%);
+}
+
+.dark .badge.kind {
+  color: #8fd0a8;
+}
+
+.dark .ptile {
+  color: #211c15;
+}
+
+.dark .done-card .badge.kind,
+.dark .skipped-card .badge.kind {
+  background: rgb(255 248 236 / 8%);
+  color: var(--ink-soft);
+}
+
+/* Basecoat cards are flex columns with their own
+   spacing; the app cards keep block flow. */
+.card,
+.panel {
+  display: block;
+  padding: 1.25rem 1.3rem;
+  border-radius: var(--radius);
+}
+
+.card > *,
+.panel > * {
+  padding-inline: 0;
+}
+
+.card.filters {
+  display: flex;
 }

@@ -1,38 +1,4 @@
 {% extends "layout.html" %}
-{% block content %}
-<div class="page-head">
-<span class="overline">{{ t("mock.title") }}</span>
-<h1>{{ Audition.Name }}</h1>
-<p class="meta">{{ t("mock.setup_note") }}</p>
-</div>
-
-<section class="panel reveal">
-<form method="post" action="/auditions/{{ Audition.ID }}/mock">
-{% if Rounds %}
-<label>{{ t("mock.round") }}
-<select name="round_id">
-<option value="">{{ t("rounds.all") }}</option>
-{% for rd in Rounds %}<option value="{{ rd.ID }}">{{ rd.Name }}</option>{% endfor %}
-</select></label>
-{% endif %}
-<label class="check"><input type="radio" name="mode" value="all" checked> {{ t("mock.all_pieces") }}</label>
-<label class="check"><input type="radio" name="mode" value="sample"> {{ t("mock.sample") }}</label>
-<label>{{ t("mock.sample_count") }} <input type="number" name="count" min="1" value="5"></label>
-<label class="check"><input type="checkbox" name="best_only" value="1" checked> {{ t("mock.best_only") }}</label>
-<label class="check"><input type="checkbox" name="record" value="1" checked> {{ t("mock.record_take") }}</label>
-<div class="row btns"><button type="submit">{{ t("mock.start") }}</button>
-<a class="btn secondary" href="/auditions/{{ Audition.ID }}">{{ t("common.cancel") }}</a></div>
-</form>
-</section>
-<script>
-(function () {
-  var count = document.querySelector('input[name="count"]');
-  var modes = document.querySelectorAll('input[name="mode"]');
-  function sync() {
-    count.disabled = !document.querySelector('input[name="mode"][value="sample"]').checked;
-  }
-  modes.forEach(function (m) { m.addEventListener("change", sync); });
-  sync();
-})();
-</script>
-{% endblock %}
+{% block scripts %}<script src="/static/mock.js" defer></script>
+<script src="/static/recorder.js" defer></script>{% endblock %}
+{% block content %}{% include "mock_setup_content.html" %}{% endblock %}

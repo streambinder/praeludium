@@ -129,6 +129,7 @@
     "other": "%d pieces"
   },
   "pieces.empty_filtered": "No piece matches these filters.",
+  "pieces.filter": "Filter",
   "pieces.filter_audition": "Audition",
   "pieces.linked": {
     "one": "%d linked piece",
@@ -268,6 +269,7 @@
   },
   "stats.title": "Statistics",
   "stats.week_tip": "week of %s",
+  "theme.toggle": "Toggle colour scheme",
   "timer.pause": "Pause",
   "timer.resume": "Resume",
   "timer.start": "Start timer",
