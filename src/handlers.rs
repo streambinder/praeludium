@@ -79,6 +79,16 @@ fn html_escape(s: &str) -> String {
 
 /// Render a page in the request language, answering 500 on failure.
 pub fn render(headers: &HeaderMap, page: &str, data: impl Serialize) -> Response {
+    render_status(headers, page, data, StatusCode::OK)
+}
+
+/// Render a page or fragment with an explicit status.
+pub fn render_status(
+    headers: &HeaderMap,
+    page: &str,
+    data: impl Serialize,
+    status: StatusCode,
+) -> Response {
     let lang = req_lang(headers);
     match crate::render::render_page(
         &lang,
@@ -86,7 +96,7 @@ pub fn render(headers: &HeaderMap, page: &str, data: impl Serialize) -> Response
         minijinja::Value::from(minijinja::value::Serde(&data)),
     ) {
         Ok(html) => Response::builder()
-            .status(StatusCode::OK)
+            .status(status)
             .header(header::CONTENT_TYPE, "text/html; charset=utf-8")
             .body(Body::from(html))
             .unwrap(),
@@ -95,6 +105,50 @@ pub fn render(headers: &HeaderMap, page: &str, data: impl Serialize) -> Response
             &format!("template: {err}"),
         ),
     }
+}
+
+/// True when htmx issued the request. The same handler
+/// answers it with a fragment and a plain post with a
+/// redirect.
+pub fn is_hx(headers: &HeaderMap) -> bool {
+    headers
+        .get("hx-request")
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|v| v == "true")
+}
+
+/// A validation error in both modes: htmx receives an
+/// alert fragment retargeted into the form, a plain post
+/// receives the error page. The message is one.
+pub fn form_error(headers: &HeaderMap, msg: &str) -> Response {
+    let data = serde_json::json!({
+        "Title": msg,
+        "Nav": "",
+        "Message": msg,
+    });
+    if is_hx(headers) {
+        let mut resp = render_status(
+            headers,
+            "error_fragment.html",
+            &data,
+            StatusCode::BAD_REQUEST,
+        );
+        let h = resp.headers_mut();
+        h.insert("hx-retarget", "find .form-error".parse().unwrap());
+        h.insert("hx-reswap", "innerHTML".parse().unwrap());
+        resp
+    } else {
+        render_status(headers, "error.html", &data, StatusCode::BAD_REQUEST)
+    }
+}
+
+/// Name the address a fragment swap owns, so the address
+/// bar follows the region.
+pub fn push_url(mut resp: Response, url: &str) -> Response {
+    if let Ok(value) = url.parse() {
+        resp.headers_mut().insert("hx-push-url", value);
+    }
+    resp
 }
 
 // ---------- request helpers ----------
@@ -1469,7 +1523,12 @@ pub fn fill_baseline(data: &mut TodayData, pieces: &[Piece], valued: &HashSet<i6
 // ---------- HTTP handlers: today, availability, sessions ----------
 
 pub async fn handle_today(State(app): State<Shared>, headers: HeaderMap) -> Response {
-    let lang = req_lang(&headers);
+    today_response(&app, &headers, false).await
+}
+
+/// The today page, or its content fragment for htmx.
+pub async fn today_response(app: &App, headers: &HeaderMap, fragment: bool) -> Response {
+    let lang = req_lang(headers);
     let today = today_str();
     let avail = match app.availability_for(&today) {
         Ok(v) => v,
@@ -1570,7 +1629,21 @@ pub async fn handle_today(State(app): State<Shared>, headers: HeaderMap) -> Resp
         }
         data.segments_json = serde_json::Value::Object(seg_map).to_string();
     }
-    render(&headers, "today.html", &data)
+    if fragment {
+        render(headers, "today_content.html", &data)
+    } else {
+        render(headers, "today.html", &data)
+    }
+}
+
+/// After a today action: the fragment for htmx, the
+/// redirect home for a plain post.
+pub async fn today_action(app: &App, headers: &HeaderMap) -> Response {
+    if is_hx(headers) {
+        today_response(app, headers, true).await
+    } else {
+        see_other("/")
+    }
 }
 
 pub async fn handle_add_availability(
@@ -1587,16 +1660,10 @@ pub async fn handle_add_availability(
     }
     let (Some(start), Some(end)) = (parse_hhmm(form.get("start")), parse_hhmm(form.get("end")))
     else {
-        return text_error(
-            StatusCode::BAD_REQUEST,
-            &tr(&req_lang(&headers), "err.time_invalid", &[]),
-        );
+        return form_error(&headers, &tr(&req_lang(&headers), "err.time_invalid", &[]));
     };
     if end <= start {
-        return text_error(
-            StatusCode::BAD_REQUEST,
-            &tr(&req_lang(&headers), "err.time_invalid", &[]),
-        );
+        return form_error(&headers, &tr(&req_lang(&headers), "err.time_invalid", &[]));
     }
     let result = {
         let db = app.db.lock().unwrap_or_else(|p| p.into_inner());
@@ -1609,7 +1676,7 @@ pub async fn handle_add_availability(
     match result {
         Ok(_) => {
             eprintln!("event availability added date={date} start={start} end={end}");
-            see_other("/")
+            today_action(&app, &headers).await
         }
         Err(e) => err500(&e),
     }
@@ -1619,7 +1686,7 @@ pub async fn handle_del_availability(
     State(app): State<Shared>,
     req: axum::extract::Request,
 ) -> Response {
-    let (_headers, _q, form) = match form_of(req).await {
+    let (headers, _q, form) = match form_of(req).await {
         Ok(v) => v,
         Err(r) => return r,
     };
@@ -1634,7 +1701,7 @@ pub async fn handle_del_availability(
             Err(e) => return err500(&e),
         }
     }
-    see_other("/")
+    today_action(&app, &headers).await
 }
 
 pub async fn handle_session(State(app): State<Shared>, req: axum::extract::Request) -> Response {
@@ -1646,8 +1713,8 @@ pub async fn handle_session(State(app): State<Shared>, req: axum::extract::Reque
     let minutes = form.int("minutes", 0);
     let conf = form.int("confidence", 0);
     if piece_id <= 0 || minutes < 0 || !(1..=5).contains(&conf) {
-        return text_error(
-            StatusCode::BAD_REQUEST,
+        return form_error(
+            &headers,
             &tr(&req_lang(&headers), "err.session_invalid", &[]),
         );
     }
@@ -1660,16 +1727,16 @@ pub async fn handle_session(State(app): State<Shared>, req: axum::extract::Reque
             Ok(parsed) => {
                 let iso = parsed.format("%Y-%m-%d").to_string();
                 if iso > today {
-                    return text_error(
-                        StatusCode::BAD_REQUEST,
+                    return form_error(
+                        &headers,
                         &tr(&req_lang(&headers), "err.session_invalid", &[]),
                     );
                 }
                 iso
             }
             Err(_) => {
-                return text_error(
-                    StatusCode::BAD_REQUEST,
+                return form_error(
+                    &headers,
                     &tr(&req_lang(&headers), "err.session_invalid", &[]),
                 );
             }
@@ -1736,16 +1803,13 @@ pub async fn handle_session(State(app): State<Shared>, req: axum::extract::Reque
     eprintln!(
         "event session saved piece={piece_id} date={date} minutes={minutes} confidence={conf}"
     );
-    see_other("/")
+    today_action(&app, &headers).await
 }
 
 pub async fn mark_session(app: &App, form: &FormData, headers: &HeaderMap, note: &str) -> Response {
     let piece_id = form.int("piece_id", 0);
     if piece_id <= 0 {
-        return text_error(
-            StatusCode::BAD_REQUEST,
-            &tr(&req_lang(headers), "err.piece_invalid", &[]),
-        );
+        return form_error(headers, &tr(&req_lang(headers), "err.piece_invalid", &[]));
     }
     let today = today_str();
     let result = {
@@ -1759,7 +1823,7 @@ pub async fn mark_session(app: &App, form: &FormData, headers: &HeaderMap, note:
     match result {
         Ok(_) => {
             eprintln!("event session marked piece={piece_id} date={today} note={note}");
-            see_other("/")
+            today_action(app, headers).await
         }
         Err(e) => err500(&e),
     }
@@ -1821,9 +1885,14 @@ pub async fn handle_pieces(
         Ok(v) => v,
         Err(e) => return err500(&e),
     };
+    let page = if is_hx(&headers) {
+        "pieces_list.html"
+    } else {
+        "pieces.html"
+    };
     render(
         &headers,
-        "pieces.html",
+        page,
         &PiecesData {
             title: tr(&lang, "nav.pieces", &[]),
             nav: "pieces".to_string(),
@@ -1850,7 +1919,7 @@ pub async fn handle_set_baseline(
         Ok(p) => p,
         Err(r) => return r,
     };
-    let (_headers, _q, form) = match form_of(req).await {
+    let (headers, _q, form) = match form_of(req).await {
         Ok(v) => v,
         Err(r) => return r,
     };
@@ -1867,10 +1936,41 @@ pub async fn handle_set_baseline(
     match result {
         Ok(_) => {
             eprintln!("event piece baseline id={} confidence={conf}", p.id);
-            Response::builder()
-                .status(StatusCode::NO_CONTENT)
-                .body(Body::empty())
-                .unwrap()
+            if !is_hx(&headers) {
+                return see_other("/");
+            }
+            // The saved card swaps in place and the
+            // progress count rides out of band. The last
+            // declaration swaps the whole today region,
+            // so the plan appears with no reload.
+            let pieces = match app.list_pieces(0, "", "") {
+                Ok(v) => v,
+                Err(e) => return err500(&e),
+            };
+            let valued = match app.valued_piece_ids() {
+                Ok(v) => v,
+                Err(e) => return err500(&e),
+            };
+            let mut data = TodayData::default();
+            fill_baseline(&mut data, &pieces, &valued);
+            if data.baseline.is_empty() {
+                let mut resp = today_response(&app, &headers, true).await;
+                let h = resp.headers_mut();
+                h.insert("hx-retarget", "#main".parse().unwrap());
+                h.insert("hx-reswap", "innerMorph".parse().unwrap());
+                resp
+            } else {
+                render(
+                    &headers,
+                    "baseline_saved.html",
+                    serde_json::json!({
+                        "Piece": p,
+                        "Confidence": conf,
+                        "Done": data.baseline_done,
+                        "Total": data.baseline_total,
+                    }),
+                )
+            }
         }
         Err(e) => err500(&e),
     }
@@ -1962,7 +2062,7 @@ pub async fn handle_toggle_enrollment(
     Path(id): Path<String>,
     req: axum::extract::Request,
 ) -> Response {
-    let (_h, _q, _form) = match form_of(req).await {
+    let (headers, _q, _form) = match form_of(req).await {
         Ok(v) => v,
         Err(r) => return r,
     };
@@ -1970,25 +2070,27 @@ pub async fn handle_toggle_enrollment(
         Ok(c) => c,
         Err(r) => return r,
     };
-    let db = app.db.lock().unwrap_or_else(|p| p.into_inner());
-    let done = if c.enrolled {
-        db.execute(
-            "DELETE FROM enrollments WHERE user_id=? AND audition_id=?",
-            params![app.current_user_id, c.id],
-        )
-    } else {
-        // A fresh database holds no users row; the toggle ensures
-        // it before the enrollment insert, which references it.
-        if let Err(e) = db.execute(
-            "INSERT OR IGNORE INTO users(id, name) VALUES(?, '')",
-            params![app.current_user_id],
-        ) {
-            return err500(&e);
+    let done = {
+        let db = app.db.lock().unwrap_or_else(|p| p.into_inner());
+        if c.enrolled {
+            db.execute(
+                "DELETE FROM enrollments WHERE user_id=? AND audition_id=?",
+                params![app.current_user_id, c.id],
+            )
+        } else {
+            // A fresh database holds no users row; the toggle ensures
+            // it before the enrollment insert, which references it.
+            if let Err(e) = db.execute(
+                "INSERT OR IGNORE INTO users(id, name) VALUES(?, '')",
+                params![app.current_user_id],
+            ) {
+                return err500(&e);
+            }
+            db.execute(
+                "INSERT INTO enrollments(user_id, audition_id) VALUES(?, ?)",
+                params![app.current_user_id, c.id],
+            )
         }
-        db.execute(
-            "INSERT INTO enrollments(user_id, audition_id) VALUES(?, ?)",
-            params![app.current_user_id, c.id],
-        )
     };
     match done {
         Ok(_) => {
@@ -1996,7 +2098,11 @@ pub async fn handle_toggle_enrollment(
                 "event enrollment toggled audition={} enrolled={}",
                 c.id, !c.enrolled
             );
-            see_other(&format!("/auditions/{}", c.id))
+            if is_hx(&headers) {
+                audition_detail_response(&app, &headers, &c.id.to_string(), true).await
+            } else {
+                see_other(&format!("/auditions/{}", c.id))
+            }
         }
         Err(e) => err500(&e),
     }
@@ -2033,8 +2139,18 @@ pub async fn handle_audition_detail(
     headers: HeaderMap,
     Path(id): Path<String>,
 ) -> Response {
-    let lang = req_lang(&headers);
-    let mut c = match app.audition_or_404(&id, &today_str()) {
+    audition_detail_response(&app, &headers, &id, false).await
+}
+
+/// The audition detail page, or its content fragment.
+pub async fn audition_detail_response(
+    app: &App,
+    headers: &HeaderMap,
+    id: &str,
+    fragment: bool,
+) -> Response {
+    let lang = req_lang(headers);
+    let mut c = match app.audition_or_404(id, &today_str()) {
         Ok(c) => c,
         Err(r) => return r,
     };
@@ -2118,9 +2234,14 @@ pub async fn handle_audition_detail(
     };
     crate::mocks::stamp_mock_means(&mut mocks, &lang);
     let past = c.past;
+    let page = if fragment {
+        "audition_detail_content.html"
+    } else {
+        "audition_detail.html"
+    };
     render(
-        &headers,
-        "audition_detail.html",
+        headers,
+        page,
         &AuditionDetailData {
             title: c.name.clone(),
             nav: "auditions".to_string(),
@@ -2883,7 +3004,18 @@ pub async fn handle_piece_detail(
     Path(id): Path<String>,
     uri: axum::http::Uri,
 ) -> Response {
-    let mut p = match app.piece_or_404(&id) {
+    piece_detail_response(&app, &headers, &id, uri.query().unwrap_or(""), false).await
+}
+
+/// The piece detail page, or its content fragment.
+pub async fn piece_detail_response(
+    app: &App,
+    headers: &HeaderMap,
+    id: &str,
+    query: &str,
+    fragment: bool,
+) -> Response {
+    let mut p = match app.piece_or_404(id) {
         Ok(p) => p,
         Err(r) => return r,
     };
@@ -2944,7 +3076,7 @@ pub async fn handle_piece_detail(
         Ok(None) => (PlanItem::default(), false),
         Err(e) => return err500(&e),
     };
-    let score = match app.piece_score(&headers, &p, &item, has_score, &today) {
+    let score = match app.piece_score(headers, &p, &item, has_score, &today) {
         Ok(v) => v,
         Err(r) => return r,
     };
@@ -2952,7 +3084,7 @@ pub async fn handle_piece_detail(
         Ok(v) => v,
         Err(e) => return err500(&e),
     };
-    let form = FormData::query_only(uri.query().unwrap_or(""));
+    let form = FormData::query_only(query);
     let mut recorder_date = form.get("date").to_string();
     if chrono::NaiveDate::parse_from_str(&recorder_date, "%Y-%m-%d").is_err() {
         recorder_date = today.clone();
@@ -2986,9 +3118,14 @@ pub async fn handle_piece_detail(
         );
         tempo_latest = tps[tps.len() - 1].bpm;
     }
+    let page = if fragment {
+        "piece_detail_content.html"
+    } else {
+        "piece_detail.html"
+    };
     render(
-        &headers,
-        "piece_detail.html",
+        headers,
+        page,
         &PieceDetailData {
             title: format!("{} — {}", p.composer, p.work),
             nav: "pieces".to_string(),
@@ -3028,7 +3165,14 @@ pub struct SettingsData {
 }
 
 pub async fn handle_settings(State(app): State<Shared>, headers: HeaderMap) -> Response {
-    let lang = req_lang(&headers);
+    settings_response(&app, &headers, false).await
+}
+
+/// The settings page, or its content fragment. The body
+/// fragment carries header and footer too, so a language
+/// change swaps the whole interface at once.
+pub async fn settings_response(app: &App, headers: &HeaderMap, fragment: bool) -> Response {
+    let lang = req_lang(headers);
     let coeffs = match app.get_coeffs() {
         Ok(v) => v,
         Err(e) => return err500(&e),
@@ -3048,15 +3192,20 @@ pub async fn handle_settings(State(app): State<Shared>, headers: HeaderMap) -> R
             &[FmtArg::Str(crate::recordings::human_bytes(&lang, size))],
         );
     }
+    let page = if fragment {
+        "settings_content.html"
+    } else {
+        "settings.html"
+    };
     render(
-        &headers,
-        "settings.html",
+        headers,
+        page,
         &SettingsData {
             title: tr(&lang, "nav.settings", &[]),
             nav: "settings".to_string(),
             coeffs,
             auditions,
-            lang_choice: crate::i18n::lang_choice(cookie_value(&headers, "lang").as_deref()),
+            lang_choice: crate::i18n::lang_choice(cookie_value(headers, "lang").as_deref()),
             lang_name: crate::i18n::lang_name(&lang).to_string(),
             rec_info,
         },
@@ -3086,8 +3235,8 @@ pub async fn handle_save_settings(
                 }
             }
             _ => {
-                return text_error(
-                    StatusCode::BAD_REQUEST,
+                return form_error(
+                    &headers,
                     &tr(
                         &req_lang(&headers),
                         "err.coefficient",
@@ -3098,13 +3247,17 @@ pub async fn handle_save_settings(
         }
     }
     eprintln!("event settings saved");
-    see_other("/settings")
+    if is_hx(&headers) {
+        settings_response(&app, &headers, true).await
+    } else {
+        see_other("/settings")
+    }
 }
 
 /// Store the explicit language choice in a cookie; "auto" clears
 /// it and returns to detection.
 pub async fn handle_set_language(
-    State(_app): State<Shared>,
+    State(app): State<Shared>,
     req: axum::extract::Request,
 ) -> Response {
     let (headers, _q, form) = match form_of(req).await {
@@ -3117,18 +3270,64 @@ pub async fn handle_set_language(
     } else if crate::i18n::lang_supported(&choice) {
         format!("lang={choice}; Path=/; Max-Age=31536000; HttpOnly; Secure; SameSite=Lax")
     } else {
-        return text_error(
-            StatusCode::BAD_REQUEST,
-            &tr(&req_lang(&headers), "err.language", &[]),
-        );
+        return form_error(&headers, &tr(&req_lang(&headers), "err.language", &[]));
     };
     eprintln!("event language set value={choice}");
-    Response::builder()
-        .status(StatusCode::SEE_OTHER)
-        .header(header::LOCATION, "/settings")
-        .header(header::SET_COOKIE, cookie)
-        .body(Body::empty())
-        .unwrap()
+    if is_hx(&headers) {
+        // Render in the new language: the cookie rides on
+        // the response, and the fragment reads as if the
+        // browser had already stored it.
+        let mut next = headers.clone();
+        if choice == "auto" {
+            next.remove(header::COOKIE);
+        } else if let Ok(value) = format!("lang={choice}").parse() {
+            next.insert(header::COOKIE, value);
+        }
+        let lang = req_lang(&next);
+        let coeffs = match app.get_coeffs() {
+            Ok(v) => v,
+            Err(e) => return err500(&e),
+        };
+        let auditions = match app.list_auditions(&today_str()) {
+            Ok(v) => v,
+            Err(e) => return err500(&e),
+        };
+        let mut rec_info = String::new();
+        if let Ok((count, size)) = app.recordings_usage()
+            && count > 0
+        {
+            rec_info = crate::i18n::tr_plural(
+                &lang,
+                "rec.total",
+                count,
+                &[FmtArg::Str(crate::recordings::human_bytes(&lang, size))],
+            );
+        }
+        let mut resp = render(
+            &next,
+            "settings_body.html",
+            &SettingsData {
+                title: tr(&lang, "nav.settings", &[]),
+                nav: "settings".to_string(),
+                coeffs,
+                auditions,
+                lang_choice: choice.clone(),
+                lang_name: crate::i18n::lang_name(&lang).to_string(),
+                rec_info,
+            },
+        );
+        if let Ok(value) = cookie.parse() {
+            resp.headers_mut().insert(header::SET_COOKIE, value);
+        }
+        resp
+    } else {
+        Response::builder()
+            .status(StatusCode::SEE_OTHER)
+            .header(header::LOCATION, "/settings")
+            .header(header::SET_COOKIE, cookie)
+            .body(Body::empty())
+            .unwrap()
+    }
 }
 
 // ---------- readiness ----------
@@ -3303,6 +3502,7 @@ pub async fn handle_mock_setup(
 /// must belong to the audition.
 pub fn mock_round_id(
     app: &App,
+    headers: &HeaderMap,
     form: &FormData,
     audition_id: i64,
 ) -> Result<Option<i64>, Response> {
@@ -3311,7 +3511,7 @@ pub fn mock_round_id(
         return Ok(None);
     }
     let Ok(id) = raw.parse::<i64>() else {
-        return Err(text_error(StatusCode::BAD_REQUEST, "bad round"));
+        return Err(form_error(headers, "bad round"));
     };
     let db = app.db.lock().unwrap_or_else(|p| p.into_inner());
     let owner: Option<i64> = db
@@ -3322,7 +3522,7 @@ pub fn mock_round_id(
         )
         .ok();
     if owner != Some(audition_id) {
-        return Err(text_error(StatusCode::BAD_REQUEST, "bad round"));
+        return Err(form_error(headers, "bad round"));
     }
     Ok(Some(id))
 }
@@ -3340,7 +3540,7 @@ pub async fn handle_mock_create(
         Ok(v) => v,
         Err(r) => return r,
     };
-    let round_id = match mock_round_id(&app, &form, c.id) {
+    let round_id = match mock_round_id(&app, &headers, &form, c.id) {
         Ok(v) => v,
         Err(r) => return r,
     };
@@ -3350,10 +3550,7 @@ pub async fn handle_mock_create(
         Err(e) => return err500(&e),
     };
     if pool.is_empty() {
-        return text_error(
-            StatusCode::BAD_REQUEST,
-            &tr(&req_lang(&headers), "mock.no_pieces", &[]),
-        );
+        return form_error(&headers, &tr(&req_lang(&headers), "mock.no_pieces", &[]));
     }
     // All pieces is the default mode. Sample mode draws count
     // pieces, clamped to the pool: the form carries no maximum,
@@ -3397,7 +3594,19 @@ pub async fn handle_mock_create(
         "event mock created id={mock_id} audition={} pieces={count}",
         c.id
     );
-    see_other(&format!("/auditions/{}/mock/{}", c.id, mock_id))
+    if is_hx(&headers) {
+        let resp = mock_run_response(
+            &app,
+            &headers,
+            &c.id.to_string(),
+            &mock_id.to_string(),
+            true,
+        )
+        .await;
+        push_url(resp, &format!("/auditions/{}/mock/{}", c.id, mock_id))
+    } else {
+        see_other(&format!("/auditions/{}/mock/{}", c.id, mock_id))
+    }
 }
 
 #[derive(Debug, Default, Serialize)]
@@ -3438,8 +3647,19 @@ pub async fn handle_mock_run(
     headers: HeaderMap,
     Path((id, mock_id_raw)): Path<(String, String)>,
 ) -> Response {
-    let lang = req_lang(&headers);
-    let c = match app.audition_or_404(&id, &today_str()) {
+    mock_run_response(&app, &headers, &id, &mock_id_raw, false).await
+}
+
+/// The mock run page, or its content fragment.
+pub async fn mock_run_response(
+    app: &App,
+    headers: &HeaderMap,
+    id: &str,
+    mock_id_raw: &str,
+    fragment: bool,
+) -> Response {
+    let lang = req_lang(headers);
+    let c = match app.audition_or_404(id, &today_str()) {
         Ok(c) => c,
         Err(r) => return r,
     };
@@ -3499,7 +3719,12 @@ pub async fn handle_mock_run(
         }
         Err(e) => return err500(&e),
     }
-    render(&headers, "mock_run.html", &data)
+    let page = if fragment {
+        "mock_run_content.html"
+    } else {
+        "mock_run.html"
+    };
+    render(headers, page, &data)
 }
 
 /// Store the self rating of one item. A rated item cannot be
@@ -3520,12 +3745,12 @@ pub async fn handle_mock_rate(
         Ok(m) if m.audition_id == c.id => {}
         _ => return not_found(),
     }
-    let (_headers, _q, form) = match form_of(req).await {
+    let (headers, _q, form) = match form_of(req).await {
         Ok(v) => v,
         Err(r) => return r,
     };
     let Ok(item_id) = form.get("item_id").parse::<i64>() else {
-        return text_error(StatusCode::BAD_REQUEST, "bad item");
+        return form_error(&headers, "bad item");
     };
     let conf = form.int("confidence", 0).clamp(1, 5);
     let result = {
@@ -3536,7 +3761,20 @@ pub async fn handle_mock_rate(
         )
     };
     match result {
-        Ok(_) => see_other(&format!("/auditions/{}/mock/{}", c.id, mock_id)),
+        Ok(_) => {
+            if is_hx(&headers) {
+                mock_run_response(
+                    &app,
+                    &headers,
+                    &c.id.to_string(),
+                    &mock_id.to_string(),
+                    true,
+                )
+                .await
+            } else {
+                see_other(&format!("/auditions/{}/mock/{}", c.id, mock_id))
+            }
+        }
         Err(e) => err500(&e),
     }
 }
@@ -3563,12 +3801,12 @@ pub async fn handle_mock_skip(
         Ok(m) if m.audition_id == c.id => {}
         _ => return not_found(),
     }
-    let (_headers, _q, form) = match form_of(req).await {
+    let (headers, _q, form) = match form_of(req).await {
         Ok(v) => v,
         Err(r) => return r,
     };
     let Ok(item_id) = form.get("item_id").parse::<i64>() else {
-        return text_error(StatusCode::BAD_REQUEST, "bad item");
+        return form_error(&headers, "bad item");
     };
     let result = {
         let db = app.db.lock().unwrap_or_else(|p| p.into_inner());
@@ -3578,13 +3816,27 @@ pub async fn handle_mock_skip(
         )
     };
     match result {
-        Ok(_) => see_other(&format!("/auditions/{}/mock/{}", c.id, mock_id)),
+        Ok(_) => {
+            if is_hx(&headers) {
+                mock_run_response(
+                    &app,
+                    &headers,
+                    &c.id.to_string(),
+                    &mock_id.to_string(),
+                    true,
+                )
+                .await
+            } else {
+                see_other(&format!("/auditions/{}/mock/{}", c.id, mock_id))
+            }
+        }
         Err(e) => err500(&e),
     }
 }
 
 pub async fn handle_mock_delete(
     State(app): State<Shared>,
+    headers: HeaderMap,
     Path((id, mock_id_raw)): Path<(String, String)>,
 ) -> Response {
     let c = match app.audition_or_404(&id, &today_str()) {
@@ -3611,7 +3863,12 @@ pub async fn handle_mock_delete(
         }
     }
     eprintln!("event mock deleted id={mock_id} audition={}", c.id);
-    see_other(&format!("/auditions/{}", c.id))
+    if is_hx(&headers) {
+        let resp = audition_detail_response(&app, &headers, &c.id.to_string(), true).await;
+        push_url(resp, &format!("/auditions/{}", c.id))
+    } else {
+        see_other(&format!("/auditions/{}", c.id))
+    }
 }
 
 // ---------- recordings ----------
@@ -3819,6 +4076,7 @@ pub async fn handle_recording_audio(
 
 pub async fn handle_delete_recording(
     State(app): State<Shared>,
+    headers: HeaderMap,
     Path(id): Path<String>,
 ) -> Response {
     let Ok(rec_id) = id.parse::<i64>() else {
@@ -3838,10 +4096,18 @@ pub async fn handle_delete_recording(
         }
     }
     eprintln!("event recording deleted id={rec_id} piece={}", rec.piece_id);
-    see_other(&format!("/diary/piece/{}", rec.piece_id))
+    if is_hx(&headers) {
+        piece_detail_response(&app, &headers, &rec.piece_id.to_string(), "", true).await
+    } else {
+        see_other(&format!("/diary/piece/{}", rec.piece_id))
+    }
 }
 
-pub async fn handle_share_recording(State(app): State<Shared>, Path(id): Path<String>) -> Response {
+pub async fn handle_share_recording(
+    State(app): State<Shared>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+) -> Response {
     let Ok(rec_id) = id.parse::<i64>() else {
         return not_found();
     };
@@ -3860,10 +4126,18 @@ pub async fn handle_share_recording(State(app): State<Shared>, Path(id): Path<St
         }
         eprintln!("event recording shared id={rec_id}");
     }
-    see_other(&format!("/diary/piece/{}", rec.piece_id))
+    if is_hx(&headers) {
+        piece_detail_response(&app, &headers, &rec.piece_id.to_string(), "", true).await
+    } else {
+        see_other(&format!("/diary/piece/{}", rec.piece_id))
+    }
 }
 
-pub async fn handle_revoke_share(State(app): State<Shared>, Path(id): Path<String>) -> Response {
+pub async fn handle_revoke_share(
+    State(app): State<Shared>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+) -> Response {
     let Ok(rec_id) = id.parse::<i64>() else {
         return not_found();
     };
@@ -3881,7 +4155,11 @@ pub async fn handle_revoke_share(State(app): State<Shared>, Path(id): Path<Strin
         }
     }
     eprintln!("event recording share revoked id={rec_id}");
-    see_other(&format!("/diary/piece/{}", rec.piece_id))
+    if is_hx(&headers) {
+        piece_detail_response(&app, &headers, &rec.piece_id.to_string(), "", true).await
+    } else {
+        see_other(&format!("/diary/piece/{}", rec.piece_id))
+    }
 }
 
 /// The public player page behind a share token. The token is the

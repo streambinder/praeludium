@@ -153,6 +153,25 @@ fn form_req(path: &str, body: &str) -> Request<Body> {
         .unwrap()
 }
 
+fn hx_form_req(path: &str, body: &str) -> Request<Body> {
+    Request::builder()
+        .method("POST")
+        .uri(path)
+        .header("content-type", "application/x-www-form-urlencoded")
+        .header("HX-Request", "true")
+        .body(Body::from(body.to_string()))
+        .unwrap()
+}
+
+fn hx_req(path: &str) -> Request<Body> {
+    Request::builder()
+        .method("GET")
+        .uri(path)
+        .header("HX-Request", "true")
+        .body(Body::empty())
+        .unwrap()
+}
+
 fn today() -> String {
     chrono::Local::now().format("%Y-%m-%d").to_string()
 }
@@ -223,7 +242,7 @@ async fn piece_and_session_flow() {
         .oneshot(form_req(&format!("/pieces/{pid}/baseline"), "confidence=3"))
         .await
         .unwrap();
-    assert_eq!(resp.status(), StatusCode::NO_CONTENT);
+    assert_eq!(resp.status(), StatusCode::SEE_OTHER);
     let resp = r
         .clone()
         .oneshot(form_req(
@@ -556,7 +575,7 @@ async fn legacy_redirects_and_static() {
     assert_eq!(resp.headers().get(header::LOCATION).unwrap(), "/session");
     let resp = r
         .clone()
-        .oneshot(req("GET", "/static/style.css"))
+        .oneshot(req("GET", "/static/app.css"))
         .await
         .unwrap();
     assert_eq!(resp.status(), StatusCode::OK);
@@ -1563,8 +1582,10 @@ async fn today_strip_has_scroll_buttons_and_fixed_links() {
     );
     // The script toggles the previous button and moves the strip
     // by one visible width on a button click.
-    assert!(body.contains("has-prev"), "previous-button toggle");
-    assert!(body.contains("scrollTo"), "button scroll handler");
+    assert!(body.contains("/static/strip.js"), "strip module loaded");
+    let strip_js = std::fs::read_to_string("static/strip.js").unwrap();
+    assert!(strip_js.contains("has-prev"), "previous-button toggle");
+    assert!(strip_js.contains("scrollTo"), "button scroll handler");
 }
 
 // The z-index of a rule block in the served stylesheet.
@@ -1580,7 +1601,7 @@ fn rule_z_index(css: &str, selector: &str) -> Option<u32> {
 
 #[test]
 fn strip_nav_buttons_stack_above_prep_pins() {
-    let css = std::fs::read_to_string("static/style.css").unwrap();
+    let css = std::fs::read_to_string("static/app.css").unwrap();
     let nav = rule_z_index(&css, ".strip-nav {").unwrap();
     let pin = rule_z_index(&css, ".card .prep-pin {").unwrap();
     assert!(
@@ -1591,7 +1612,7 @@ fn strip_nav_buttons_stack_above_prep_pins() {
 
 #[test]
 fn strip_left_fade_appears_when_scrolled_right() {
-    let css = std::fs::read_to_string("static/style.css").unwrap();
+    let css = std::fs::read_to_string("static/app.css").unwrap();
     let at = css.find(".strip-wrap::before {").unwrap();
     let end = css[at..].find('}').unwrap();
     let block = &css[at..at + end];
@@ -2487,7 +2508,8 @@ async fn pool_plan_card_shared_weight_and_member_choice() {
         "pool members share one plan card"
     );
     assert_eq!(
-        body.matches("<select name=\"piece_id\"").count(),
+        body.matches("<select class=\"select\" name=\"piece_id\"")
+            .count(),
         2,
         "pool card carries a member selector"
     );
@@ -2561,7 +2583,8 @@ async fn pool_member_with_mandatory_link_planned_normally() {
         "no pool card when a member is mandatory elsewhere"
     );
     assert_eq!(
-        body.matches("<select name=\"piece_id\"").count(),
+        body.matches("<select class=\"select\" name=\"piece_id\"")
+            .count(),
         1,
         "no pool member selector"
     );
@@ -2750,7 +2773,7 @@ async fn manual_log_list_shows_enrolled_pieces_only() {
     let resp = r.clone().oneshot(req("GET", "/")).await.unwrap();
     let body = body_string(resp).await;
     let form = body
-        .split_once("<form method=\"post\" action=\"/session\" class=\"checkin\">")
+        .split_once("action=\"/session\" class=\"checkin\"")
         .expect("checkin form")
         .1
         .split_once("</form>")
@@ -3402,5 +3425,180 @@ async fn cluster_coverage_counts_a_touch_through_any_member() {
     assert!(
         body.contains("3&#x2f;3 · 100%"),
         "cluster counts as touched"
+    );
+}
+
+#[tokio::test]
+async fn htmx_actions_return_fragments_plain_posts_redirect() {
+    let (r, app) = test_app();
+    let aid = seed_audition(&app, "Test Audition", "2027-01-10", 4);
+    let pid = seed_piece(&app, "Bach", "Suite", "solo", 3);
+    link(&app, pid, aid);
+    // Baseline through htmx returns the today fragment with a
+    // retarget when it was the last pending declaration.
+    let resp = r
+        .clone()
+        .oneshot(hx_form_req(
+            &format!("/pieces/{pid}/baseline"),
+            "confidence=3",
+        ))
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    assert_eq!(
+        resp.headers().get("HX-Retarget").unwrap(),
+        "#main",
+        "final baseline retargets the page region"
+    );
+    // Availability add through htmx returns the today fragment.
+    let resp = r
+        .clone()
+        .oneshot(hx_form_req(
+            "/availability",
+            &format!("date={}&start=09:00&end=12:00&label=", today()),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let body = body_string(resp).await;
+    assert!(body.contains("09:00"), "fragment shows the window");
+    assert!(!body.contains("<html"), "fragment has no page shell");
+    // Session log through htmx returns the today fragment.
+    let resp = r
+        .clone()
+        .oneshot(hx_form_req(
+            "/session",
+            &format!("piece_id={pid}&minutes=25&confidence=4"),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    assert!(body_string(resp).await.contains("25"));
+    // Invalid input through htmx returns the error fragment
+    // retargeted into the form; the plain post gets the error page.
+    let resp = r
+        .clone()
+        .oneshot(hx_form_req(
+            "/availability",
+            &format!("date={}&start=12:00&end=09:00&label=", today()),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+    assert_eq!(
+        resp.headers().get("HX-Retarget").unwrap(),
+        "find .form-error"
+    );
+    assert!(body_string(resp).await.contains("alert"));
+    let resp = r
+        .clone()
+        .oneshot(form_req(
+            "/availability",
+            &format!("date={}&start=12:00&end=09:00&label=", today()),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+    assert!(body_string(resp).await.contains("<html"));
+    // Pieces filter through htmx returns only the list.
+    let resp = r.clone().oneshot(hx_req("/pieces?q=bach")).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let body = body_string(resp).await;
+    assert!(body.contains("pieces-list"));
+    assert!(!body.contains("<html"));
+    // Enrollment through htmx returns the audition fragment.
+    let resp = r
+        .clone()
+        .oneshot(hx_form_req(&format!("/auditions/{aid}/enrollment"), ""))
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    assert!(!body_string(resp).await.contains("<html"));
+    // Settings save through htmx returns the settings fragment;
+    // a bad coefficient returns the error fragment.
+    let resp = r
+        .clone()
+        .oneshot(hx_form_req(
+            "/settings",
+            "urgency_horizon=30&urgency_k=1&recency_cap=7&diff_horizon=30&diff_boost=1",
+        ))
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let resp = r
+        .clone()
+        .oneshot(hx_form_req(
+            "/settings",
+            "urgency_horizon=0&urgency_k=1&recency_cap=7&diff_horizon=30&diff_boost=1",
+        ))
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+    // Language through htmx returns the whole body in the new
+    // language and still sets the cookie.
+    let resp = r
+        .clone()
+        .oneshot(hx_form_req("/settings/language", "lang=it"))
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    assert!(resp.headers().contains_key("set-cookie"));
+    assert!(body_string(resp).await.contains("Impostazioni"));
+}
+
+#[tokio::test]
+async fn htmx_mock_flow_pushes_urls() {
+    let (r, app) = test_app();
+    let aid = seed_audition(&app, "Test Audition", "2027-01-10", 4);
+    let pid = seed_piece(&app, "Bach", "Suite", "solo", 3);
+    link(&app, pid, aid);
+    let resp = r
+        .clone()
+        .oneshot(hx_form_req(
+            &format!("/auditions/{aid}/mock"),
+            "mode=sample&count=1",
+        ))
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let push = resp
+        .headers()
+        .get("HX-Push-Url")
+        .unwrap()
+        .to_str()
+        .unwrap()
+        .to_string();
+    assert!(
+        push.starts_with(&format!("/auditions/{aid}/mock/")),
+        "{push}"
+    );
+    assert!(!body_string(resp).await.contains("<html"));
+    // Empty pool through htmx is an error fragment.
+    let empty = seed_audition(&app, "Empty Cup", "2027-02-01", 3);
+    let resp = r
+        .clone()
+        .oneshot(hx_form_req(
+            &format!("/auditions/{empty}/mock"),
+            "mode=sample&count=1",
+        ))
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn layout_loads_pinned_cdn_assets_without_inline_scripts() {
+    let (r, _app) = test_app();
+    let resp = r.clone().oneshot(req("GET", "/")).await.unwrap();
+    let body = body_string(resp).await;
+    assert!(body.contains("cdn.jsdelivr.net/npm/htmx.org@4.0.2"));
+    assert!(body.contains("cdn.jsdelivr.net/npm/basecoat-css@1.5.2"));
+    assert!(body.contains("integrity=\"sha256-"));
+    assert!(body.contains("/static/app.css"));
+    assert!(body.contains("/static/theme.js"));
+    assert!(!body.contains("<script>"), "no inline script blocks");
+    assert!(
+        !body.contains("/static/recorder.js"),
+        "recorder loads only where needed"
     );
 }

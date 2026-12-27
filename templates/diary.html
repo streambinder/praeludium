@@ -15,13 +15,13 @@
 {% if PrepMap %}
 <section>
 <div class="section-head"><h2>{{ t("prepmap.title") }}</h2><span class="meta">{{ tp("prepmap.meta", PrepMap | length) }}</span></div>
-<div class="prepmap desk panel reveal" role="img" aria-label="{{ t("prepmap.aria_all") }}">
+<div class="prepmap desk card panel reveal" role="img" aria-label="{{ t("prepmap.aria_all") }}">
 <div class="ptiles">
 {% for tile in PrepMap %}<a class="ptile lv{{ tile.Level }}{{ tile.Corner }}" style="left:calc({{ cssf(tile.X) }}% + 3px);top:calc({{ cssf(tile.Y) }}% + 3px);width:calc({{ cssf(tile.W) }}% - 6px);height:calc({{ cssf(tile.H) }}% - 6px)" href="/diary/piece/{{ tile.PieceID }}" title="{{ tile.Title }}"><span class="ptile-label">{{ tile.Label }}</span>{% if tile.Optional %}<span class="ptile-badges"><span class="ptile-badge">{{ t("link.optional") }}</span>{% if tile.Hidden %}<span class="ptile-badge">{{ t("prepmap.hidden", tile.Hidden) }}</span>{% endif %}</span>{% endif %}</a>
 {% endfor %}
 </div>
 </div>
-<div class="prepmap mob panel reveal" role="img" aria-label="{{ t("prepmap.aria_all") }}">
+<div class="prepmap mob card panel reveal" role="img" aria-label="{{ t("prepmap.aria_all") }}">
 <div class="ptiles">
 {% for tile in PrepMapMobile %}<a class="ptile lv{{ tile.Level }}{{ tile.Corner }}" style="left:calc({{ cssf(tile.X) }}% + 3px);top:calc({{ cssf(tile.Y) }}% + 3px);width:calc({{ cssf(tile.W) }}% - 6px);height:calc({{ cssf(tile.H) }}% - 6px)" href="/diary/piece/{{ tile.PieceID }}" title="{{ tile.Title }}"><span class="ptile-label">{{ tile.Label }}</span>{% if tile.Optional %}<span class="ptile-badges"><span class="ptile-badge">{{ t("link.optional") }}</span>{% if tile.Hidden %}<span class="ptile-badge">{{ t("prepmap.hidden", tile.Hidden) }}</span>{% endif %}</span>{% endif %}</a>
 {% endfor %}
@@ -33,14 +33,14 @@
 </div>
 </section>
 {% elif Filtered %}
-<p class="empty">{{ t("diary.no_pieces_filter") }}</p>
+<p class="empty-state">{{ t("diary.no_pieces_filter") }}</p>
 {% endif %}
 
 {% if Stats.HasDist or Stats.HasWeeks or Stats.Auditions or Stats.Coverage or Stats.HasConf or Stats.HasConst %}
 <section>
 <div class="section-head"><h2>{{ t("stats.title") }}</h2></div>
 {% if Stats.HasDist %}
-<div class="panel reveal">
+<div class="card panel reveal">
 <div class="section-head"><h2>{{ t("stats.dist_title") }}</h2><span class="meta">{{ tp("pieces.count", Stats.DistPieces) }}</span></div>
 <p class="empty-note">{{ t("stats.dist_note") }}</p>
 <svg viewBox="0 0 740 190" class="chart" role="img" aria-label="{{ t("stats.dist_title") }}">
@@ -49,7 +49,7 @@
 </div>
 {% endif %}
 {% if Stats.HasWeeks %}
-<div class="panel reveal">
+<div class="card panel reveal">
 <div class="section-head"><h2>{{ t("stats.hours_title") }}</h2></div>
 <p class="empty-note">{{ t("stats.hours_note") }}</p>
 <svg viewBox="0 0 740 176" class="chart" role="img" aria-label="{{ t("stats.hours_title") }}">
@@ -66,7 +66,7 @@
 </div>
 {% endif %}
 {% if Stats.Auditions %}
-<div class="panel reveal">
+<div class="card panel reveal">
 <div class="section-head"><h2>{{ t("stats.aud_title") }}</h2></div>
 <p class="empty-note">{{ t("stats.aud_note") }}</p>
 <div class="stat-rows">
@@ -75,7 +75,7 @@
 </div>
 {% endif %}
 {% if Stats.Coverage %}
-<div class="panel reveal">
+<div class="card panel reveal">
 <div class="section-head"><h2>{{ t("stats.cov_title") }}</h2></div>
 <p class="empty-note">{{ t("stats.cov_note") }}</p>
 <div class="stat-rows">
@@ -84,7 +84,7 @@
 </div>
 {% endif %}
 {% if Stats.HasConf %}
-<div class="panel reveal">
+<div class="card panel reveal">
 <div class="section-head"><h2>{{ t("stats.conf_title") }}</h2></div>
 <p class="empty-note">{{ t("stats.conf_note") }}</p>
 <svg viewBox="0 0 740 176" class="chart" role="img" aria-label="{{ t("stats.conf_title") }}">
@@ -98,7 +98,7 @@
 </div>
 {% endif %}
 {% if Stats.HasConst %}
-<div class="panel reveal">
+<div class="card panel reveal">
 <div class="section-head"><h2>{{ t("stats.const_title") }}</h2><span class="meta">{{ tp("stats.streak", Stats.Streak) }}</span></div>
 <p class="empty-note">{{ t("stats.const_note") }}</p>
 <svg viewBox="0 0 740 190" class="chart" role="img" aria-label="{{ t("stats.const_title") }}">
@@ -122,14 +122,14 @@
 </div>
 </a>
 {% else %}
-<p class="empty">{{ t("diary.no_days") }}</p>
+<p class="empty-state">{{ t("diary.no_days") }}</p>
 {% endfor %}
 </div>
 {% if HasPager %}
 <nav class="pager">
-{% if PrevHref %}<a class="btn secondary" href="{{ PrevHref }}">{{ t("pager.prev") }}</a>{% endif %}
+{% if PrevHref %}<a class="btn" data-variant="secondary" href="{{ PrevHref }}">{{ t("pager.prev") }}</a>{% endif %}
 <span class="meta">{{ t("pager.page", Page, Pages) }}</span>
-{% if NextHref %}<a class="btn secondary" href="{{ NextHref }}">{{ t("pager.next") }}</a>{% endif %}
+{% if NextHref %}<a class="btn" data-variant="secondary" href="{{ NextHref }}">{{ t("pager.next") }}</a>{% endif %}
 </nav>
 {% endif %}
 {% endblock %}

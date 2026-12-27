@@ -7,7 +7,7 @@
 </div>
 
 <div class="stack">
-<section class="panel reveal">
+<section class="card panel reveal">
 <div class="section-head"><h2>{{ t("stats.cov_title") }}</h2></div>
 <p class="empty-note">{{ t("stats.cov_note") }}</p>
 <div class="stat-rows">
@@ -15,7 +15,7 @@
 </div>
 </section>
 
-<section class="panel reveal">
+<section class="card panel reveal">
 <div class="section-head"><h2>{{ t("readiness.study_time") }}</h2></div>
 <div class="stat-rows">
 <div class="stat-row"><span class="stat-name">{{ t("readiness.total") }}</span><span class="stat-val">{{ TotalLabel }}</span></div>
@@ -24,7 +24,7 @@
 </section>
 
 {% if HasConf %}
-<section class="panel reveal">
+<section class="card panel reveal">
 <div class="section-head"><h2>{{ t("stats.conf_title") }}</h2></div>
 <p class="empty-note">{{ t("stats.conf_note") }}</p>
 <svg viewBox="0 0 740 176" class="chart" role="img" aria-label="{{ t("stats.conf_title") }}">
@@ -39,7 +39,7 @@
 {% endif %}
 
 {% if TempoCount %}
-<section class="panel reveal">
+<section class="card panel reveal">
 <div class="section-head"><h2>{{ t("readiness.tempo_label") }}</h2></div>
 <div class="stat-rows">
 <div class="stat-row"><span class="stat-name">{{ t("readiness.tempo_label") }}</span><span class="stat-val">{{ TempoAt }}/{{ TempoCount }}</span></div>
@@ -47,17 +47,17 @@
 </section>
 {% endif %}
 
-<section class="panel reveal">
+<section class="card panel reveal">
 <div class="section-head"><h2>{{ t("mock.history") }}</h2><span class="meta">{{ Mocks | length }}</span></div>
 {% if Mocks %}
 <div class="stat-rows">
 {% for m in Mocks %}<div class="stat-row"><span class="stat-name"><a href="/auditions/{{ Audition.ID }}/mock/{{ m.ID }}">{{ dateIT(m.Date) }}{% if m.RoundName %} · {{ m.RoundName }}{% endif %}</a></span><span class="stat-val">{{ t("mock.progress", m.Rated, (m.Items | length) - m.Skipped) }}{% if m.Skipped %} · {{ t("mock.skipped_count", m.Skipped) }}{% endif %}{% if m.Rated %} · {{ t("mock.mean", m.MeanText) }}{% endif %}</span></div>{% endfor %}
 </div>
-{% else %}<p class="empty">{{ t("mock.empty") }}</p>{% endif %}
+{% else %}<p class="empty-state">{{ t("mock.empty") }}</p>{% endif %}
 </section>
 
 {% if Weakest %}
-<section class="panel reveal">
+<section class="card panel reveal">
 <div class="section-head"><h2>{{ t("readiness.weakest") }}</h2></div>
 <div class="stat-rows">
 {% for w in Weakest %}<div class="stat-row"><span class="stat-name"><span class="prep-dot lv{{ w.Level }}"></span> <a href="/diary/piece/{{ w.PieceID }}">{{ w.Title }}</a></span><span class="stat-val">{{ w.Prep }}%</span></div>{% endfor %}

@@ -5,22 +5,24 @@
     return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
   }
 
-  document.querySelectorAll("[data-copy]").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      var url = window.location.origin + btn.getAttribute("data-copy");
-      if (navigator.clipboard) {
-        navigator.clipboard.writeText(url).then(() => {
-          var old = btn.textContent;
-          btn.textContent = "✓";
-          setTimeout(() => {
-            btn.textContent = old;
-          }, 1500);
-        });
-      }
-    });
+  document.addEventListener("click", (e) => {
+    const btn = e.target.closest("[data-copy]");
+    if (!btn) return;
+    var url = window.location.origin + btn.getAttribute("data-copy");
+    if (navigator.clipboard) {
+      navigator.clipboard.writeText(url).then(() => {
+        var old = btn.textContent;
+        btn.textContent = "✓";
+        setTimeout(() => {
+          btn.textContent = old;
+        }, 1500);
+      });
+    }
   });
 
-  document.querySelectorAll("[data-recorder]").forEach((root) => {
+  function initRecorder(root) {
+    if (root.dataset.recorderInit) return;
+    root.dataset.recorderInit = "1";
     var startBtn = root.querySelector("[data-rec-start]");
     var stopBtn = root.querySelector("[data-rec-stop]");
     var timeEl = root.querySelector("[data-rec-time]");
@@ -186,5 +188,10 @@
         });
     });
     var saveBtn = root.querySelector("[data-rec-save]");
-  });
+  }
+  function init() {
+    document.querySelectorAll("[data-recorder]").forEach(initRecorder);
+  }
+  document.addEventListener("htmx:afterSwap", init);
+  init();
 })();

@@ -6,36 +6,21 @@
 <p class="meta">{{ tp("pieces.subtitle", Pieces | length) }}</p>
 </div>
 
-<form method="get" action="/pieces" class="filters panel reveal">
-<label class="search">{{ t("pieces.search") }} <input type="search" name="q" value="{{ Search }}" placeholder="{{ t("pieces.search_ph") }}" enterkeyhint="search" onchange="this.form.submit()"></label>
+<form method="get" action="/pieces" class="filters card panel reveal" hx-get="/pieces" hx-target="#pieces-list" hx-swap="outerMorph" hx-push-url="true" hx-trigger="change, submit">
+<label class="search">{{ t("pieces.search") }} <input class="input" type="search" name="q" value="{{ Search }}" placeholder="{{ t("pieces.search_ph") }}" enterkeyhint="search"></label>
 <label>{{ t("pieces.filter_audition") }}
-<select name="audition" onchange="this.form.submit()">
+<select class="select" name="audition">
 <option value="0">{{ t("filter.all") }}</option>
 {% for c in Auditions %}<option value="{{ c.ID }}" {% if FilterAudition == c.ID %}selected{% endif %}>{{ c.Name }}</option>{% endfor %}
 </select></label>
 <label>{{ t("field.kind") }}
-<select name="kind" onchange="this.form.submit()">
+<select class="select" name="kind">
 <option value="">{{ t("filter.all") }}</option>
 <option value="excerpt" {% if FilterKind == "excerpt" %}selected{% endif %}>{{ t("kind.excerpts_plural") }}</option>
 <option value="solo" {% if FilterKind == "solo" %}selected{% endif %}>{{ t("kind.solos_plural") }}</option>
 </select></label>
+<button class="btn" data-variant="secondary" type="submit">{{ t("pieces.filter") }}</button>
 </form>
 
-<div class="stack">
-{% for p in Pieces %}
-<article class="card reveal">
-<span class="prep-pin pin-corner" tabindex="0" aria-label="{{ t("prep.label", pct(p.Prep)) }}"><span class="prep-dot lv{{ p.Level }}"></span><span class="pin-tip" aria-hidden="true">{{ t("prep.label", pct(p.Prep)) }}</span></span>
-<div class="card-head">
-<strong><a class="card-link" href="/diary/piece/{{ p.ID }}">{{ p.Composer }} — {{ p.Work }}</a></strong>
-{% if not p.HasActive %}<span class="badge muted">{{ t("pieces.no_active") }}</span>{% endif %}
-</div>
-<div class="meta movement-row"><span class="badge kind">{{ kindLabel(p.Kind) }}</span>{% if p.Movement %}<span>{{ p.Movement }}</span>{% endif %}</div>
-{% if p.Auditions %}<div class="chips">
-{% for c in p.Auditions %}<span class="chip{% if c.Past %} muted{% endif %}">{{ c.Name }}<span class="prep-pin" tabindex="0" aria-label="{{ t("prep.label", pct(c.Prep)) }}"><span class="prep-dot lv{{ c.Level }}"></span><span class="pin-tip" aria-hidden="true">{{ t("prep.label", pct(c.Prep)) }}</span></span></span>{% endfor %}
-</div>{% endif %}
-</article>
-{% else %}
-<p class="empty">{{ t("pieces.empty_filtered") }}</p>
-{% endfor %}
-</div>
+{% include "pieces_list.html" %}
 {% endblock %}
