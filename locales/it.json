@@ -8,7 +8,7 @@
   "auditions.intro_a": "Le priorità (1-5) entrano nella formula del piano giornaliero. I concorsi con data passata escono dal piano da soli e sono marcati ",
   "auditions.intro_b": "restano solo per lo storico. Tocca un concorso per aprirne il dettaglio.",
   "auditions.overline": "Obiettivi",
-  "auditions.drag_hint": "Trascina la maniglia per riordinare: il primo concorso ha la priorità massima, l’ultimo la minima.",
+  "auditions.drag_hint": "Trascina la maniglia per riordinare i concorsi a cui sei iscritta: il primo ha la priorità massima, l’ultimo la minima.",
   "auditions.drag_handle": "Riordina %s",
   "auditions.past_title": "Concorsi passati",
   "auditions.none_upcoming": "Nessun concorso in arrivo.",

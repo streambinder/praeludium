@@ -924,7 +924,8 @@ mod tests {
             db.execute("DELETE FROM pieces", []).unwrap();
             db.execute("DELETE FROM auditions", []).unwrap();
             db.execute(
-                "INSERT INTO auditions (name, audition_date, weight) VALUES ('Past', '2026-10-01', 3), ('Next', '2026-11-10', 3)",
+                "INSERT INTO auditions (theater_id, instrument_id, role_id, audition_date)
+                VALUES (1, 3, 4, '2026-10-01'), (2, 3, 4, '2026-11-10')",
                 [],
             )
             .unwrap();
@@ -980,14 +981,15 @@ mod tests {
     fn seed_pool(app: &App) -> (i64, i64, i64) {
         let db = app.db.lock().unwrap();
         db.execute(
-            "INSERT INTO auditions (name, audition_date, weight) VALUES ('Pool', '2026-11-10', 4)",
+            "INSERT INTO auditions (theater_id, instrument_id, role_id, audition_date)
+            VALUES (1, 3, 4, '2026-11-10')",
             [],
         )
         .unwrap();
         let aid = db.last_insert_rowid();
         crate::db::ensure_test_user(&db).unwrap();
         db.execute(
-            "INSERT INTO enrollments (user_id, audition_id) VALUES (?, ?)",
+            "INSERT INTO enrollments (user_id, audition_id, weight) VALUES (?, ?, 4)",
             rusqlite::params![crate::db::SEEDED_USER_ID, aid],
         )
         .unwrap();

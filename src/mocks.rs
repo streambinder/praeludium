@@ -286,7 +286,8 @@ mod tests {
         };
         let db = app.db.lock().unwrap();
         db.execute(
-            "INSERT INTO auditions(name, audition_date) VALUES('Roma', '2026-12-06')",
+            "INSERT INTO auditions(theater_id, instrument_id, role_id, audition_date)
+            VALUES(1, 3, 4, '2026-12-06')",
             [],
         )
         .unwrap();

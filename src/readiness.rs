@@ -393,7 +393,8 @@ mod tests {
     fn seed(app: &App) -> (i64, i64, i64) {
         let db = app.db.lock().unwrap();
         db.execute(
-            "INSERT INTO auditions (name, audition_date) VALUES ('A', '2027-01-08')",
+            "INSERT INTO auditions (theater_id, instrument_id, role_id, audition_date)
+            VALUES (1, 3, 1, '2027-01-08')",
             [],
         )
         .unwrap();
@@ -503,7 +504,8 @@ mod tests {
             )
             .unwrap();
             db.execute(
-                "INSERT INTO auditions(name, audition_date) VALUES('B', '2027-01-01')",
+                "INSERT INTO auditions(theater_id, instrument_id, role_id, audition_date)
+                VALUES(2, 3, 1, '2027-01-01')",
                 [],
             )
             .unwrap();
@@ -611,7 +613,8 @@ mod tests {
     fn seed_clustered(app: &App) -> (i64, [i64; 5]) {
         let db = app.db.lock().unwrap();
         db.execute(
-            "INSERT INTO auditions (name, audition_date) VALUES ('A', '2027-01-08')",
+            "INSERT INTO auditions (theater_id, instrument_id, role_id, audition_date)
+            VALUES (1, 3, 1, '2027-01-08')",
             [],
         )
         .unwrap();
@@ -709,7 +712,8 @@ mod scope_tests {
     fn seed_scoped(app: &App) -> (i64, i64, i64, i64, i64) {
         let db = app.db.lock().unwrap();
         db.execute(
-            "INSERT INTO auditions (name, audition_date) VALUES ('A', '2027-01-08'), ('B', '2027-02-08')",
+            "INSERT INTO auditions (theater_id, instrument_id, role_id, audition_date)
+            VALUES (1, 3, 1, '2027-01-08'), (2, 3, 1, '2027-02-08')",
             [],
         )
         .unwrap();
