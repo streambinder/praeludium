@@ -369,6 +369,15 @@ pub struct PlanItem {
     /// pool counts two or more members.
     #[serde(rename = "Pool")]
     pub pool: Vec<Piece>,
+    /// The pool leader chosen by the shared cluster rule, set
+    /// when the member preparation singles one out. The strip
+    /// card then shows the leader alone; without a leader it
+    /// lists every member.
+    #[serde(rename = "Leader")]
+    pub leader: Option<Piece>,
+    /// Pool members hidden behind the leader.
+    #[serde(rename = "Hidden")]
+    pub hidden: i64,
 }
 
 #[derive(Debug, Clone, Default, Serialize)]
@@ -540,6 +549,7 @@ impl App {
             logged: mark.logged,
             segments: Vec::new(),
             pool: Vec::new(),
+            ..Default::default()
         }))
     }
 
@@ -667,6 +677,7 @@ impl App {
                 logged,
                 segments,
                 pool: Vec::new(),
+                ..Default::default()
             });
         }
         Ok(items)
@@ -825,6 +836,7 @@ impl App {
             logged,
             segments,
             pool: pool.members.clone(),
+            ..Default::default()
         })
     }
 
@@ -1330,6 +1342,14 @@ impl App {
                         *m = stamped.clone();
                     }
                 }
+                let preps: Vec<f64> = it.pool.iter().map(|m| m.prep).collect();
+                it.leader = crate::prepmap::cluster_leader_index(&preps)
+                    .map(|index| it.pool[index].clone());
+                it.hidden = if it.leader.is_some() {
+                    it.pool.len() as i64 - 1
+                } else {
+                    0
+                };
             }
         }
         Ok(())
@@ -2227,57 +2247,6 @@ pub async fn handle_reorder_auditions(
         .filter_map(|v| v.trim().parse::<i64>().ok())
         .collect();
     if let Err(e) = apply_audition_order(&app, &order, &today_str()) {
-        return err500(&e);
-    }
-    if is_hx(&headers) {
-        handle_auditions(State(app), headers).await
-    } else {
-        see_other("/auditions")
-    }
-}
-
-/// Move one upcoming audition one place up or down: the
-/// no-JavaScript and keyboard fallback for the drag list.
-pub async fn handle_move_audition(
-    State(app): State<Shared>,
-    Path(id): Path<String>,
-    req: axum::extract::Request,
-) -> Response {
-    let (headers, _q, form) = match form_of(req).await {
-        Ok(v) => v,
-        Err(r) => return r,
-    };
-    let Ok(id) = id.parse::<i64>() else {
-        return not_found();
-    };
-    let today = today_str();
-    let mut rows: Vec<AuditionRow> = match app.list_auditions(&today) {
-        Ok(v) => v
-            .into_iter()
-            .filter(|c| !c.past)
-            .map(|audition| AuditionRow {
-                audition,
-                pieces: 0,
-                links: 0,
-            })
-            .collect(),
-        Err(e) => return err500(&e),
-    };
-    sort_upcoming(&mut rows);
-    let mut order: Vec<i64> = rows.iter().map(|r| r.audition.id).collect();
-    if let Some(pos) = order.iter().position(|v| *v == id) {
-        let target = if form.get("dir") == "up" {
-            pos.checked_sub(1)
-        } else if pos + 1 < order.len() {
-            Some(pos + 1)
-        } else {
-            None
-        };
-        if let Some(target) = target {
-            order.swap(pos, target);
-        }
-    }
-    if let Err(e) = apply_audition_order(&app, &order, &today) {
         return err500(&e);
     }
     if is_hx(&headers) {
@@ -4521,7 +4490,6 @@ pub fn router(app: Shared) -> axum::Router {
         .route("/pieces/{id}/recordings", post(handle_upload_recording))
         .route("/auditions", get(handle_auditions))
         .route("/auditions/reorder", post(handle_reorder_auditions))
-        .route("/auditions/{id}/move", post(handle_move_audition))
         .route("/auditions/{id}", get(handle_audition_detail))
         .route("/auditions/{id}/enrollment", post(handle_toggle_enrollment))
         .route(

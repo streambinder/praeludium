@@ -1631,6 +1631,74 @@ fn strip_left_fade_appears_when_scrolled_right() {
     );
 }
 
+#[test]
+fn select_height_matches_inputs() {
+    // Basecoat fixes the select height at 2.25rem; with the
+    // input padding and font size the text clipped. The tuning
+    // rule must keep the select at the input height.
+    let css = std::fs::read_to_string("static/app.css").unwrap();
+    let at = css.rfind(".select {").unwrap();
+    let block = &css[at..at + css[at..].find('}').unwrap()];
+    assert!(block.contains("height: 2.875rem"), "select height: {block}");
+    assert!(
+        block.contains("padding-inline: 0.75rem 2.25rem"),
+        "chevron room: {block}"
+    );
+}
+
+#[test]
+fn card_children_sit_flush_and_filters_stack_on_mobile() {
+    let css = std::fs::read_to_string("static/app.css").unwrap();
+    // Basecoat pads card child sections inline on top of the
+    // card padding; the override keeps content flush.
+    assert!(
+        css.contains(".card > :where(section, div, header, footer)"),
+        "card child padding override"
+    );
+    let at = css
+        .find(".card > :where(section, div, header, footer)")
+        .unwrap();
+    let block = &css[at..at + css[at..].find('}').unwrap()];
+    assert!(
+        block.contains("padding-inline: 0"),
+        "flush children: {block}"
+    );
+    // The pieces filter form is a grid that stacks full width
+    // on mobile instead of the broken flex row.
+    assert!(
+        css.contains(".card.filters {\n  display: grid;"),
+        "filters grid"
+    );
+    let at = css.find("@media (width <= 640px)").unwrap();
+    let mobile = &css[at..];
+    assert!(
+        mobile.contains(".filters {\n    grid-template-columns: 1fr;"),
+        "filters stack on mobile"
+    );
+}
+
+#[test]
+fn mobile_nav_is_a_bottom_tab_bar() {
+    let css = std::fs::read_to_string("static/app.css").unwrap();
+    let mobile = &css[css.find("@media (width <= 560px)").unwrap()..];
+    assert!(mobile.contains("position: fixed"), "tab bar fixed");
+    assert!(
+        mobile.contains("grid-template-columns: repeat(5, 1fr)"),
+        "five tabs"
+    );
+    assert!(
+        mobile.contains("env(safe-area-inset-bottom)"),
+        "safe area respected"
+    );
+    assert!(
+        mobile.contains("backdrop-filter: none"),
+        "header blur must not trap the fixed nav"
+    );
+    let header = std::fs::read_to_string("templates/header.html").unwrap();
+    assert!(header.contains("aria-current"), "active tab announced");
+    assert_eq!(header.matches("nav-icon").count(), 5, "one icon per tab");
+}
+
 #[tokio::test]
 async fn today_done_card_shows_prep_after_practice() {
     let (r, app) = test_app();
@@ -2544,6 +2612,63 @@ async fn pool_plan_card_shared_weight_and_member_choice() {
         )
         .unwrap();
     assert_eq!(other, 0, "no session on the other member");
+}
+
+#[tokio::test]
+async fn strip_cluster_card_shows_leader_only() {
+    let (r, app) = test_app();
+    let aid = seed_audition(&app, "San Carlo", "2027-01-10", 4);
+    let alpha = seed_piece(&app, "Leaderalpha", "Capriccio", "solo", 3);
+    let beta = seed_piece(&app, "Hiddenbeta", "Capriccio", "solo", 3);
+    let gamma = seed_piece(&app, "Hiddengamma", "Capriccio", "solo", 3);
+    for id in [alpha, beta, gamma] {
+        link_choice(&app, id, aid, "capricci");
+    }
+    seed_session(&app, &today(), alpha, 60, 5, "");
+    let resp = r.clone().oneshot(req("GET", "/")).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let body = body_string(resp).await;
+    let strip = strip_section(&body);
+    assert!(strip.contains("Leaderalpha — Capriccio"), "leader in strip");
+    assert!(
+        strip.contains(&format!("href=\"/diary/piece/{alpha}\"")),
+        "strip card links the leader"
+    );
+    assert!(
+        !strip.contains("Hiddenbeta"),
+        "hidden member off the strip card"
+    );
+    assert!(
+        !strip.contains("Hiddengamma"),
+        "hidden member off the strip card"
+    );
+    assert!(strip.contains("+ 2 hidden"), "hidden count chip");
+    assert!(strip.contains("Optional"), "optional badge kept");
+}
+
+#[tokio::test]
+async fn strip_cluster_card_without_info_lists_every_member() {
+    let (r, app) = test_app();
+    let aid = seed_audition(&app, "San Carlo", "2027-01-10", 4);
+    let alpha = seed_piece(&app, "Noinfoalpha", "Capriccio", "solo", 3);
+    let beta = seed_piece(&app, "Noinfobeta", "Capriccio", "solo", 3);
+    for id in [alpha, beta] {
+        link_choice(&app, id, aid, "capricci");
+    }
+    let resp = r.clone().oneshot(req("GET", "/")).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let body = body_string(resp).await;
+    let strip = strip_section(&body);
+    assert!(strip.contains("Noinfoalpha — Capriccio"), "member listed");
+    assert!(strip.contains("Noinfobeta — Capriccio"), "member listed");
+    assert!(
+        strip.contains(&format!("href=\"/diary/piece/{alpha}\"")),
+        "member link kept"
+    );
+    assert!(
+        strip.contains(&format!("href=\"/diary/piece/{beta}\"")),
+        "member link kept"
+    );
 }
 
 #[tokio::test]
@@ -3729,18 +3854,14 @@ async fn auditions_split_past_and_reorder_updates_weights() {
     assert_eq!(weight(c), 4, "second of three is priority 4");
     assert_eq!(weight(b), 3, "third place is priority 3");
     assert_eq!(weight(past), 2, "past weight untouched");
-    // The plain move fallback swaps neighbours and redirects.
-    let resp = r
-        .clone()
-        .oneshot(form_req(&format!("/auditions/{b}/move"), "dir=up"))
-        .await
-        .unwrap();
-    assert_eq!(resp.status(), StatusCode::SEE_OTHER);
-    assert_eq!(resp.headers().get(header::LOCATION).unwrap(), "/auditions");
+    // No move buttons: the drag handle is the only reorder
+    // control, with no no-JavaScript fallback by owner choice.
+    assert!(!body.contains("/move"), "no move fallback: {body}");
     let resp = r.clone().oneshot(req("GET", "/auditions")).await.unwrap();
     let body = body_string(resp).await;
     assert!(
-        body.find("Beta Cup").unwrap() < body.find("Gamma Cup").unwrap(),
-        "move persists after reload: {body}"
+        body.find("Alpha Cup").unwrap() < body.find("Gamma Cup").unwrap()
+            && body.find("Gamma Cup").unwrap() < body.find("Beta Cup").unwrap(),
+        "reorder persists after reload: {body}"
     );
 }

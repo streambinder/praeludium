@@ -14,10 +14,6 @@
 <strong><a class="card-link" href="/auditions/{{ r.ID }}">{{ r.Name }}</a></strong>
 {% if r.Enrolled %}<span class="badge done">{{ t("auditions.enrolled_badge") }}</span>{% endif %}
 <span class="badge">{{ t("settings.priority_word") }} {{ r.Weight }}</span>
-<span class="move-btns">
-<form method="post" action="/auditions/{{ r.ID }}/move" class="inline" hx-post="/auditions/{{ r.ID }}/move" hx-target="#main" hx-swap="innerMorph"><input type="hidden" name="dir" value="up"><button class="btn" data-variant="secondary" data-size="sm" type="submit" aria-label="{{ t("auditions.move_up", r.Name) }}">↑</button></form>
-<form method="post" action="/auditions/{{ r.ID }}/move" class="inline" hx-post="/auditions/{{ r.ID }}/move" hx-target="#main" hx-swap="innerMorph"><input type="hidden" name="dir" value="down"><button class="btn" data-variant="secondary" data-size="sm" type="submit" aria-label="{{ t("auditions.move_down", r.Name) }}">↓</button></form>
-</span>
 </div>
 <div class="meta">{{ dateIT(r.Date) }}</div>
 <div class="meta">{{ tp("pieces.linked", r.Pieces) }}{% if r.Links %} · {{ tp("resources.count", r.Links) }}{% endif %}</div>
