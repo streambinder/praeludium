@@ -1,6 +1,6 @@
 <details><summary>{{ t("today.manual") }}</summary>
 <div class="details-body">
-<form method="post" action="/session" class="checkin" hx-post="/session" hx-target="#main" hx-swap="innerMorph"><div class="form-error" aria-live="polite"></div>
+<form method="post" action="/session" class="checkin" data-fresh="manual" hx-post="/session" hx-target="#main" hx-swap="innerMorph"><div class="form-error" aria-live="polite"></div>
 <div class="timer" data-manual="1" data-day="{{ Date }}">
 <span class="timer-display">0:00</span>
 <button type="button" class="btn timer-toggle" data-variant="secondary">{{ t("timer.start") }}</button>
@@ -17,7 +17,7 @@
 <label>{{ t("field.session_date") }} <input class="input" type="date" name="date" value="{{ Date }}"></label>
 </div>
 <div class="row">
-<label>{{ t("field.security") }} <input class="input" type="range" name="confidence" min="1" max="5" step="1" value="3" data-output="{}/5"> <output>3/5</output></label>
+<label>{{ t("field.security") }} <input class="input" type="range" name="confidence" min="1" max="5" step="1" value="3" data-output="{}/5" data-fresh-control> <output>3/5</output></label>
 <label>{{ t("field.metronome") }} <input class="input" type="number" name="bpm" min="1" max="400" placeholder="{{ t("field.optional") }}"></label>
 </div>
 <label id="segment-wrap" hidden>{{ t("segment.field") }} <select class="select" name="segment_id" id="segment-select"><option value="">{{ t("segment.whole") }}</option></select></label>

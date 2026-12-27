@@ -79,6 +79,6 @@
   function init() {
     document.querySelectorAll(".strip-wrap").forEach(initStrip);
   }
-  document.addEventListener("htmx:afterSwap", init);
+  document.addEventListener("htmx:after:swap", init);
   init();
 })();

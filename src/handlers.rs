@@ -1861,6 +1861,73 @@ pub struct PiecesData {
     /// Raw query of the current list view, for return redirects.
     #[serde(rename = "Query")]
     pub query: String,
+    #[serde(rename = "Total")]
+    pub total: i64,
+    #[serde(rename = "Page")]
+    pub page: i64,
+    #[serde(rename = "Pages")]
+    pub pages: i64,
+    #[serde(rename = "PageLinks")]
+    pub page_links: Vec<PageLink>,
+    #[serde(rename = "PrevHref")]
+    pub prev_href: String,
+    #[serde(rename = "NextHref")]
+    pub next_href: String,
+}
+
+#[derive(Debug, Default, Serialize)]
+pub struct PageLink {
+    #[serde(rename = "Num")]
+    pub num: i64,
+    #[serde(rename = "Href")]
+    pub href: String,
+    #[serde(rename = "Current")]
+    pub current: bool,
+}
+
+/// Pieces per page on the pieces list.
+pub const PIECES_PER_PAGE: i64 = 24;
+
+/// Percent-encode one query value.
+fn query_escape(value: &str) -> String {
+    let mut out = String::new();
+    for b in value.bytes() {
+        match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                out.push(b as char)
+            }
+            _ => out.push_str(&format!("%{b:02X}")),
+        }
+    }
+    out
+}
+
+/// The pieces list address for one page, filters preserved.
+fn pieces_page_href(search: &str, audition_id: i64, kind: &str, page: i64) -> String {
+    let mut parts: Vec<String> = Vec::new();
+    if !search.is_empty() {
+        parts.push(format!("q={}", query_escape(search)));
+    }
+    if audition_id != 0 {
+        parts.push(format!("audition={audition_id}"));
+    }
+    if !kind.is_empty() {
+        parts.push(format!("kind={}", query_escape(kind)));
+    }
+    if page > 1 {
+        parts.push(format!("page={page}"));
+    }
+    if parts.is_empty() {
+        "/pieces".to_string()
+    } else {
+        format!("/pieces?{}", parts.join("&"))
+    }
+}
+
+/// Clamp a requested page into the range the total allows.
+fn clamp_page(requested: i64, total: i64, per_page: i64) -> (i64, i64) {
+    let pages = ((total + per_page - 1) / per_page).max(1);
+    (requested.clamp(1, pages), pages)
 }
 
 pub async fn handle_pieces(
@@ -1878,21 +1945,43 @@ pub async fn handle_pieces(
         Ok(v) => v,
         Err(e) => return err500(&e),
     };
+    let total = pieces.len() as i64;
+    let (page, pages) = clamp_page(form.int("page", 1), total, PIECES_PER_PAGE);
+    let start = ((page - 1) * PIECES_PER_PAGE) as usize;
+    let end = (start + PIECES_PER_PAGE as usize).min(pieces.len());
+    let mut pieces: Vec<Piece> = pieces.drain(start..end).collect();
     if let Err(e) = app.stamp_prep_levels(&mut pieces) {
         return err500(&e);
     }
+    let page_links: Vec<PageLink> = (1..=pages)
+        .map(|num| PageLink {
+            num,
+            href: pieces_page_href(&search, audition_id, &kind, num),
+            current: num == page,
+        })
+        .collect();
+    let prev_href = if page > 1 {
+        pieces_page_href(&search, audition_id, &kind, page - 1)
+    } else {
+        String::new()
+    };
+    let next_href = if page < pages {
+        pieces_page_href(&search, audition_id, &kind, page + 1)
+    } else {
+        String::new()
+    };
     let auditions = match app.list_auditions(&today_str()) {
         Ok(v) => v,
         Err(e) => return err500(&e),
     };
-    let page = if is_hx(&headers) {
+    let template = if is_hx(&headers) {
         "pieces_list.html"
     } else {
         "pieces.html"
     };
     render(
         &headers,
-        page,
+        template,
         &PiecesData {
             title: tr(&lang, "nav.pieces", &[]),
             nav: "pieces".to_string(),
@@ -1902,6 +1991,12 @@ pub async fn handle_pieces(
             filter_kind: kind,
             search,
             query: uri.query().unwrap_or("").to_string(),
+            total,
+            page,
+            pages,
+            page_links,
+            prev_href,
+            next_href,
         },
     )
 }
@@ -1992,8 +2087,10 @@ pub struct AuditionsData {
     pub title: String,
     #[serde(rename = "Nav")]
     pub nav: String,
-    #[serde(rename = "Rows")]
-    pub rows: Vec<AuditionRow>,
+    #[serde(rename = "Upcoming")]
+    pub upcoming: Vec<AuditionRow>,
+    #[serde(rename = "PastRows")]
+    pub past_rows: Vec<AuditionRow>,
     #[serde(rename = "Today")]
     pub today: String,
 }
@@ -2042,16 +2139,152 @@ pub async fn handle_auditions(State(app): State<Shared>, headers: HeaderMap) -> 
         row.audition.level = levels.get(&row.audition.id).copied().unwrap_or(0);
         row.audition.prep = means.get(&row.audition.id).copied().unwrap_or(0.0);
     }
+    let (mut upcoming, past_rows): (Vec<AuditionRow>, Vec<AuditionRow>) =
+        rows.into_iter().partition(|r| !r.audition.past);
+    sort_upcoming(&mut upcoming);
+    let template = if is_hx(&headers) {
+        "auditions_content.html"
+    } else {
+        "auditions.html"
+    };
     render(
         &headers,
-        "auditions.html",
+        template,
         &AuditionsData {
             title: tr(&lang, "nav.auditions", &[]),
             nav: "auditions".to_string(),
-            rows,
+            upcoming,
+            past_rows,
             today,
         },
     )
+}
+
+/// Upcoming auditions read in priority order: weight
+/// descending, then nearest date first.
+fn sort_upcoming(rows: &mut [AuditionRow]) {
+    rows.sort_by(|a, b| {
+        b.audition
+            .weight
+            .cmp(&a.audition.weight)
+            .then_with(|| a.audition.date.cmp(&b.audition.date))
+            .then_with(|| a.audition.id.cmp(&b.audition.id))
+    });
+}
+
+/// The priority weight for one position in the ordered
+/// upcoming list, on the existing 1-5 scale: first place
+/// is 5 and each next place steps down by one, floored
+/// at 1 from the fifth place on.
+fn priority_weight(position: usize, _total: usize) -> i64 {
+    (5 - position as i64).clamp(1, 5)
+}
+
+/// Persist one upcoming order: derive each weight from
+/// its position and store it in the existing weight
+/// column. Past and unknown ids are ignored.
+fn apply_audition_order(app: &App, order: &[i64], today: &str) -> DbResult<()> {
+    let upcoming: Vec<i64> = app
+        .list_auditions(today)?
+        .into_iter()
+        .filter(|c| !c.past)
+        .map(|c| c.id)
+        .collect();
+    let mut ordered: Vec<i64> = Vec::new();
+    for id in order {
+        if upcoming.contains(id) && !ordered.contains(id) {
+            ordered.push(*id);
+        }
+    }
+    for id in &upcoming {
+        if !ordered.contains(id) {
+            ordered.push(*id);
+        }
+    }
+    let total = ordered.len();
+    let db = app.db.lock().unwrap_or_else(|p| p.into_inner());
+    for (position, id) in ordered.iter().enumerate() {
+        db.execute(
+            "UPDATE auditions SET weight=? WHERE id=?",
+            params![priority_weight(position, total), id],
+        )?;
+    }
+    Ok(())
+}
+
+/// Reorder the upcoming auditions from the drag list.
+pub async fn handle_reorder_auditions(
+    State(app): State<Shared>,
+    req: axum::extract::Request,
+) -> Response {
+    let (headers, _q, form) = match form_of(req).await {
+        Ok(v) => v,
+        Err(r) => return r,
+    };
+    let order: Vec<i64> = form
+        .get("order")
+        .split(',')
+        .filter_map(|v| v.trim().parse::<i64>().ok())
+        .collect();
+    if let Err(e) = apply_audition_order(&app, &order, &today_str()) {
+        return err500(&e);
+    }
+    if is_hx(&headers) {
+        handle_auditions(State(app), headers).await
+    } else {
+        see_other("/auditions")
+    }
+}
+
+/// Move one upcoming audition one place up or down: the
+/// no-JavaScript and keyboard fallback for the drag list.
+pub async fn handle_move_audition(
+    State(app): State<Shared>,
+    Path(id): Path<String>,
+    req: axum::extract::Request,
+) -> Response {
+    let (headers, _q, form) = match form_of(req).await {
+        Ok(v) => v,
+        Err(r) => return r,
+    };
+    let Ok(id) = id.parse::<i64>() else {
+        return not_found();
+    };
+    let today = today_str();
+    let mut rows: Vec<AuditionRow> = match app.list_auditions(&today) {
+        Ok(v) => v
+            .into_iter()
+            .filter(|c| !c.past)
+            .map(|audition| AuditionRow {
+                audition,
+                pieces: 0,
+                links: 0,
+            })
+            .collect(),
+        Err(e) => return err500(&e),
+    };
+    sort_upcoming(&mut rows);
+    let mut order: Vec<i64> = rows.iter().map(|r| r.audition.id).collect();
+    if let Some(pos) = order.iter().position(|v| *v == id) {
+        let target = if form.get("dir") == "up" {
+            pos.checked_sub(1)
+        } else if pos + 1 < order.len() {
+            Some(pos + 1)
+        } else {
+            None
+        };
+        if let Some(target) = target {
+            order.swap(pos, target);
+        }
+    }
+    if let Err(e) = apply_audition_order(&app, &order, &today) {
+        return err500(&e);
+    }
+    if is_hx(&headers) {
+        handle_auditions(State(app), headers).await
+    } else {
+        see_other("/auditions")
+    }
 }
 
 /// Flip the enrollment of the current user in one audition:
@@ -3164,6 +3397,15 @@ pub struct SettingsData {
     pub rec_info: String,
 }
 
+/// The settings priorities list: enrolled auditions whose
+/// date has not passed yet.
+fn settings_priorities(auditions: Vec<Audition>) -> Vec<Audition> {
+    auditions
+        .into_iter()
+        .filter(|c| c.enrolled && !c.past)
+        .collect()
+}
+
 pub async fn handle_settings(State(app): State<Shared>, headers: HeaderMap) -> Response {
     settings_response(&app, &headers, false).await
 }
@@ -3178,7 +3420,7 @@ pub async fn settings_response(app: &App, headers: &HeaderMap, fragment: bool) -
         Err(e) => return err500(&e),
     };
     let auditions = match app.list_auditions(&today_str()) {
-        Ok(v) => v,
+        Ok(v) => settings_priorities(v),
         Err(e) => return err500(&e),
     };
     let mut rec_info = String::new();
@@ -3289,7 +3531,7 @@ pub async fn handle_set_language(
             Err(e) => return err500(&e),
         };
         let auditions = match app.list_auditions(&today_str()) {
-            Ok(v) => v,
+            Ok(v) => settings_priorities(v),
             Err(e) => return err500(&e),
         };
         let mut rec_info = String::new();
@@ -4278,6 +4520,8 @@ pub fn router(app: Shared) -> axum::Router {
         .route("/pieces/{id}/baseline", post(handle_set_baseline))
         .route("/pieces/{id}/recordings", post(handle_upload_recording))
         .route("/auditions", get(handle_auditions))
+        .route("/auditions/reorder", post(handle_reorder_auditions))
+        .route("/auditions/{id}/move", post(handle_move_audition))
         .route("/auditions/{id}", get(handle_audition_detail))
         .route("/auditions/{id}/enrollment", post(handle_toggle_enrollment))
         .route(
@@ -5311,5 +5555,52 @@ mod tests {
         let marks = app.skip_markers_today("2026-10-20").unwrap();
         assert_eq!(marks.get(&p1), Some(&true));
         assert_eq!(marks.get(&p2), Some(&true));
+    }
+    #[test]
+    fn pieces_pagination_helpers() {
+        assert_eq!(clamp_page(1, 0, 24), (1, 1));
+        assert_eq!(clamp_page(99, 49, 24), (3, 3));
+        assert_eq!(clamp_page(0, 49, 24), (1, 3));
+        assert_eq!(pieces_page_href("", 0, "", 1), "/pieces");
+        assert_eq!(
+            pieces_page_href("a b", 7, "solo", 2),
+            "/pieces?q=a%20b&audition=7&kind=solo&page=2"
+        );
+    }
+
+    #[test]
+    fn priority_weight_scales_positions() {
+        assert_eq!(priority_weight(0, 1), 5);
+        let three: Vec<i64> = (0..3).map(|i| priority_weight(i, 3)).collect();
+        assert_eq!(three, vec![5, 4, 3]);
+        let six: Vec<i64> = (0..6).map(|i| priority_weight(i, 6)).collect();
+        assert_eq!(six, vec![5, 4, 3, 2, 1, 1]);
+    }
+
+    #[test]
+    fn settings_priorities_filter() {
+        let rows = vec![
+            Audition {
+                id: 1,
+                enrolled: true,
+                past: false,
+                ..Default::default()
+            },
+            Audition {
+                id: 2,
+                enrolled: false,
+                past: false,
+                ..Default::default()
+            },
+            Audition {
+                id: 3,
+                enrolled: true,
+                past: true,
+                ..Default::default()
+            },
+        ];
+        let kept = settings_priorities(rows);
+        assert_eq!(kept.len(), 1);
+        assert_eq!(kept[0].id, 1);
     }
 }

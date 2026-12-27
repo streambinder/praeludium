@@ -192,6 +192,6 @@
   function init() {
     document.querySelectorAll("[data-recorder]").forEach(initRecorder);
   }
-  document.addEventListener("htmx:afterSwap", init);
+  document.addEventListener("htmx:after:swap", init);
   init();
 })();

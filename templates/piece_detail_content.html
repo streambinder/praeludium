@@ -12,14 +12,14 @@
 {% if Spark.Points %}
 <section class="card panel reveal">
 <div class="section-head"><h2>{{ t("piece.security_history") }}</h2></div>
-<svg viewBox="0 0 740 118" class="spark" role="img" aria-label="{{ t("piece.spark_aria") }}">
+<svg viewBox="0 0 740 112" class="spark" role="img" aria-label="{{ t("piece.spark_aria") }}">
 <defs><linearGradient id="sparkGrad" x1="0" y1="0" x2="1" y2="0">
 <stop offset="0" stop-color="#c99a5b"/><stop offset="1" stop-color="#8a5a2e"/>
 </linearGradient></defs>
 {% for g in Spark.Grid %}<line x1="26" x2="712" y1="{{ g.Y }}" y2="{{ g.Y }}" class="spark-grid"/><text x="18" y="{{ g.Y }}" dy="3.5" text-anchor="end" class="spark-ylabel">{{ g.Label }}</text>{% endfor %}
 <line x1="26" x2="26" y1="10" y2="86" class="spark-axis"/>
 <polyline points="{% for pt in Spark.Points %}{% if not loop.first %} {% endif %}{{ pt.X }},{{ pt.Y }}{% endfor %}" fill="none" stroke-width="2"/>
-{% for pt in Spark.Points %}<circle cx="{{ pt.X }}" cy="{{ pt.Y }}" r="4"><title>{{ t("piece.spark_point", dateIT(pt.Date), pt.Conf) }}</title></circle>{% endfor %}
+{% for pt in Spark.Points %}<circle cx="{{ pt.X }}" cy="{{ pt.Y }}" r="4" tabindex="0" data-tooltip="{{ t("piece.spark_point", dateIT(pt.Date), pt.Conf) }}" aria-label="{{ t("piece.spark_point", dateIT(pt.Date), pt.Conf) }}"/>{% endfor %}
 <text x="{{ Spark.FirstX }}" y="104" text-anchor="middle" class="spark-xlabel">{{ dateDMY(Spark.First) }}</text>
 {% if not Spark.Single %}<text x="{{ Spark.LastX }}" y="104" text-anchor="middle" class="spark-xlabel">{{ dateDMY(Spark.Last) }}</text>{% endif %}
 </svg>
@@ -29,14 +29,14 @@
 {% if HasTempo %}
 <section class="card panel reveal">
 <div class="section-head"><h2>{{ t("piece.tempo_title") }}</h2><span class="meta">{{ t("piece.tempo_latest", TempoLatest) }}{% if Piece.TargetBPM.Valid %} · {{ t("piece.tempo_target", Piece.TargetBPM.Int64) }}{% endif %}</span></div>
-<svg viewBox="0 0 740 176" class="chart" role="img" aria-label="{{ t("piece.tempo_title") }}">
+<svg viewBox="0 0 740 168" class="chart" role="img" aria-label="{{ t("piece.tempo_title") }}">
 {% for g in Tempo.Grid %}<line x1="26" x2="712" y1="{{ g.Y }}" y2="{{ g.Y }}" class="grid"/><text x="18" y="{{ g.Y }}" dy="3.5" text-anchor="end">{{ g.Label }}</text>{% endfor %}
 <line x1="26" x2="26" y1="10" y2="138" class="axis"/>
 {% if Tempo.HasTarget %}<line x1="26" x2="712" y1="{{ Tempo.TargetY }}" y2="{{ Tempo.TargetY }}" class="target"/>{% endif %}
 <polyline points="{{ Tempo.Pts }}" class="mean"/>
-{% for pt in Tempo.Points %}<circle cx="{{ pt.X }}" cy="{{ pt.Y }}" r="4"><title>{{ pt.Title }}</title></circle>{% endfor %}
-<text x="{{ Tempo.FirstX }}" y="162" text-anchor="middle">{{ dateDMY(Tempo.First) }}</text>
-{% if not Tempo.Single %}<text x="{{ Tempo.LastX }}" y="162" text-anchor="middle">{{ dateDMY(Tempo.Last) }}</text>{% endif %}
+{% for pt in Tempo.Points %}<circle cx="{{ pt.X }}" cy="{{ pt.Y }}" r="4" tabindex="0" data-tooltip="{{ pt.Title }}" aria-label="{{ pt.Title }}"/>{% endfor %}
+<text x="{{ Tempo.FirstX }}" y="160" text-anchor="middle">{{ dateDMY(Tempo.First) }}</text>
+{% if not Tempo.Single %}<text x="{{ Tempo.LastX }}" y="160" text-anchor="middle">{{ dateDMY(Tempo.Last) }}</text>{% endif %}
 </svg>
 </section>
 {% endif %}
@@ -51,9 +51,9 @@
 <div class="rec-row">
 <span><strong>{{ r.DateLabel }}</strong> · {{ r.DurationLabel }}{% if r.Rec.MockItemID.Valid %} · <span class="badge">{{ t("rec.mock") }}</span>{% endif %}</span>
 <span class="rec-actions">
-{% if r.Rec.ShareToken %}<button type="button" class="btn" data-variant="secondary" data-copy="/share/{{ r.Rec.ShareToken }}">{{ t("rec.copy_link") }}</button>{% endif %}
+{% if r.Rec.ShareToken %}<button type="button" class="btn" data-variant="secondary" data-size="sm" data-copy="/share/{{ r.Rec.ShareToken }}">{{ t("rec.copy_link") }}</button>{% endif %}
 <form method="post" action="/recordings/{{ r.Rec.ID }}/{% if r.Rec.ShareToken %}share/revoke{% else %}share{% endif %}" class="inline" hx-post="/recordings/{{ r.Rec.ID }}/{% if r.Rec.ShareToken %}share/revoke{% else %}share{% endif %}" hx-target="#main" hx-swap="innerMorph"><div class="form-error" aria-live="polite"></div><button class="btn" data-variant="secondary" type="submit">{% if r.Rec.ShareToken %}{{ t("rec.revoke") }}{% else %}{{ t("rec.share") }}{% endif %}</button></form>
-<form method="post" action="/recordings/{{ r.Rec.ID }}/delete" class="inline" hx-post="/recordings/{{ r.Rec.ID }}/delete" hx-target="#main" hx-swap="innerMorph"><div class="form-error" aria-live="polite"></div><button class="btn" data-variant="secondary" type="submit">{{ t("rec.delete") }}</button></form>
+<form method="post" action="/recordings/{{ r.Rec.ID }}/delete" class="inline" hx-post="/recordings/{{ r.Rec.ID }}/delete" hx-target="#main" hx-swap="innerMorph"><div class="form-error" aria-live="polite"></div><button class="btn" data-variant="secondary" data-size="sm" type="submit">{{ t("rec.delete") }}</button></form>
 </span>
 </div>
 {% if r.Rec.ShareToken %}<p class="meta share-note">{{ t("rec.share_note") }} <code>/share/{{ r.Rec.ShareToken }}</code></p>{% endif %}

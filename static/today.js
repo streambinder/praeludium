@@ -326,6 +326,6 @@
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "visible") updateWakeLock();
   });
-  document.addEventListener("htmx:afterSwap", init);
+  document.addEventListener("htmx:after:swap", init);
   init();
 })();

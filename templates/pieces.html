@@ -3,7 +3,7 @@
 <div class="page-head">
 <span class="overline">{{ t("pieces.overline") }}</span>
 <h1>{{ t("pieces.title") }}</h1>
-<p class="meta">{{ tp("pieces.subtitle", Pieces | length) }}</p>
+<p class="meta">{{ tp("pieces.subtitle", Total) }}</p>
 </div>
 
 <form method="get" action="/pieces" class="filters card panel reveal" hx-get="/pieces" hx-target="#pieces-list" hx-swap="outerMorph" hx-push-url="true" hx-trigger="change, submit">

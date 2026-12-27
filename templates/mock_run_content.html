@@ -11,20 +11,20 @@
 {% if Current.SegmentLabels %}<p class="meta">{{ t("segment.parts") }}: {{ Current.SegmentLabels | join(", ") }}</p>{% endif %}
 {% if Current.LinkNote %}<p class="meta">{{ t("field.note") }}: {{ Current.LinkNote }}</p>{% endif %}
 {% if Mock.RecordTake %}{% include "recorder.html" %}{% endif %}
-<form method="post" action="/auditions/{{ Audition.ID }}/mock/{{ Mock.ID }}/rate" class="mock-rate" hx-post="/auditions/{{ Audition.ID }}/mock/{{ Mock.ID }}/rate" hx-target="#main" hx-swap="innerMorph"><div class="form-error" aria-live="polite"></div>
+<form method="post" action="/auditions/{{ Audition.ID }}/mock/{{ Mock.ID }}/rate" class="mock-rate" data-fresh="mock" hx-post="/auditions/{{ Audition.ID }}/mock/{{ Mock.ID }}/rate" hx-target="#main" hx-swap="innerMorph"><div class="form-error" aria-live="polite"></div>
 <input type="hidden" name="item_id" value="{{ Current.ID }}">
-<label>{{ t("mock.rate") }} <input class="input" type="range" name="confidence" min="1" max="5" step="1" value="3" data-output="{}"> <output>3</output></label>
-<label>{{ t("field.note") }} <input class="input" type="text" name="note"></label>
+<label>{{ t("mock.rate") }} <input class="input" id="mock-confidence-{{ Current.ID }}" type="range" name="confidence" min="1" max="5" step="1" value="3" data-output="{}" data-fresh-control> <output>3</output></label>
+<label>{{ t("field.note") }} <input class="input" id="mock-note-{{ Current.ID }}" type="text" name="note" data-fresh-control></label>
 <div class="row btns"><button class="btn" type="submit">{% if LastStep %}{{ t("mock.finish") }}{% else %}{{ t("mock.next") }}{% endif %}</button></div>
 </form>
-<form method="post" action="/auditions/{{ Audition.ID }}/mock/{{ Mock.ID }}/skip" class="inline" hx-post="/auditions/{{ Audition.ID }}/mock/{{ Mock.ID }}/skip" hx-target="#main" hx-swap="innerMorph"><div class="form-error" aria-live="polite"></div><input type="hidden" name="item_id" value="{{ Current.ID }}"><button class="btn" data-variant="secondary" type="submit">{{ t("mock.skip") }}</button></form>
+<form method="post" action="/auditions/{{ Audition.ID }}/mock/{{ Mock.ID }}/skip" class="inline" data-fresh="mock" hx-post="/auditions/{{ Audition.ID }}/mock/{{ Mock.ID }}/skip" hx-target="#main" hx-swap="innerMorph"><div class="form-error" aria-live="polite"></div><input type="hidden" name="item_id" value="{{ Current.ID }}"><button class="btn" data-variant="secondary" type="submit">{{ t("mock.skip") }}</button></form>
 </section>
 {% if Past %}
 <section class="card panel reveal">
 <div class="section-head"><h2>{{ t("mock.played") }}</h2><span class="meta">{{ Past | length }}</span></div>
 <div class="stat-rows">
 {% for it in Past %}
-<div class="stat-row mock-played"><span class="stat-name">{{ it.Position }}. {{ it.Title }}{% if it.Movement %} · {{ it.Movement }}{% endif %}</span><span class="meta">{% if it.Optional %}<span class="badge">{{ t("link.optional") }}</span> {% endif %}{{ it.Note }}</span>{% if it.Skipped %}<span class="badge">{{ t("mock.skipped") }}</span>{% else %}<span class="badge">{{ t("session.security", it.Confidence) }}</span><form method="post" action="/auditions/{{ Audition.ID }}/mock/{{ Mock.ID }}/skip" class="inline" hx-post="/auditions/{{ Audition.ID }}/mock/{{ Mock.ID }}/skip" hx-target="#main" hx-swap="innerMorph"><div class="form-error" aria-live="polite"></div><input type="hidden" name="item_id" value="{{ it.ID }}"><button class="btn" data-variant="secondary" type="submit">{{ t("mock.skip") }}</button></form>{% endif %}</div>
+<div class="stat-row mock-played"><span class="stat-name">{{ it.Position }}. {{ it.Title }}{% if it.Movement %} · {{ it.Movement }}{% endif %}</span><span class="meta">{% if it.Optional %}<span class="badge">{{ t("link.optional") }}</span> {% endif %}{{ it.Note }}</span>{% if it.Skipped %}<span class="badge">{{ t("mock.skipped") }}</span>{% else %}<span class="badge">{{ t("session.security", it.Confidence) }}</span><form method="post" action="/auditions/{{ Audition.ID }}/mock/{{ Mock.ID }}/skip" class="inline" hx-post="/auditions/{{ Audition.ID }}/mock/{{ Mock.ID }}/skip" hx-target="#main" hx-swap="innerMorph"><div class="form-error" aria-live="polite"></div><input type="hidden" name="item_id" value="{{ it.ID }}"><button class="btn" data-variant="secondary" data-size="sm" type="submit">{{ t("mock.skip") }}</button></form>{% endif %}</div>
 {% endfor %}
 </div>
 </section>
