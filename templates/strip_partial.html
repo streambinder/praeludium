@@ -6,7 +6,7 @@
 <button type="button" class="strip-nav strip-next" aria-label="{{ t("today.strip_next") }}"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9.5 5.5 6 6.5-6 6.5"/></svg></button>
 <div class="strip">
 {% for it in Ranked %}
-<article class="card strip-card reveal">
+<article class="card strip-card reveal" data-size="sm">
 <div class="card-head">
 {% if it.Leader %}<strong><a class="card-link" draggable="false" href="/diary/piece/{{ it.Leader.ID }}">{{ it.Leader.Composer }} — {{ it.Leader.Work }}</a></strong>{% elif it.Pool %}<strong>{% for m in it.Pool %}{% if not loop.first %} · {% endif %}<a class="card-link" draggable="false" href="/diary/piece/{{ m.ID }}">{{ m.Composer }} — {{ m.Work }}</a>{% endfor %}</strong>{% else %}<strong><a class="card-link" draggable="false" href="/diary/piece/{{ it.Piece.ID }}">{{ it.Piece.Composer }} — {{ it.Piece.Work }}</a></strong>{% endif %}
 </div>

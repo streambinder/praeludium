@@ -7,10 +7,10 @@
 
 <div class="stack" id="auditions-upcoming" data-sortable>
 {% for r in Upcoming %}
-<article class="card reveal audition-card" data-audition-id="{{ r.ID }}">
+<article class="card reveal audition-card" data-size="sm" data-audition-id="{{ r.ID }}">
 <span class="prep-pin pin-corner" tabindex="0" aria-label="{{ t("prep.label", pct(r.Prep)) }}"><span class="prep-dot lv{{ r.Level }}"></span><span class="pin-tip" aria-hidden="true">{{ t("prep.label", pct(r.Prep)) }}</span></span>
 <div class="card-head">
-<button type="button" class="drag-handle" data-drag-handle aria-label="{{ t("auditions.drag_handle", r.Name) }}" data-tooltip="{{ t("auditions.drag_handle", r.Name) }}"><svg width="16" height="22" viewBox="0 0 16 22" fill="currentColor" aria-hidden="true"><circle cx="5" cy="4" r="1.8"/><circle cx="11" cy="4" r="1.8"/><circle cx="5" cy="11" r="1.8"/><circle cx="11" cy="11" r="1.8"/><circle cx="5" cy="18" r="1.8"/><circle cx="11" cy="18" r="1.8"/></svg></button>
+<button type="button" class="drag-handle" data-drag-handle aria-label="{{ t("auditions.drag_handle", r.Name) }}" data-tooltip="{{ t("auditions.drag_handle", r.Name) }}" data-align="start"><svg width="16" height="22" viewBox="0 0 16 22" fill="currentColor" aria-hidden="true"><circle cx="5" cy="4" r="1.8"/><circle cx="11" cy="4" r="1.8"/><circle cx="5" cy="11" r="1.8"/><circle cx="11" cy="11" r="1.8"/><circle cx="5" cy="18" r="1.8"/><circle cx="11" cy="18" r="1.8"/></svg></button>
 <strong><a class="card-link" href="/auditions/{{ r.ID }}">{{ r.Name }}</a></strong>
 {% if r.Enrolled %}<span class="badge done">{{ t("auditions.enrolled_badge") }}</span>{% endif %}
 <span class="badge">{{ t("settings.priority_word") }} {{ r.Weight }}</span>
@@ -28,7 +28,7 @@
 <div class="section-head"><h2>{{ t("auditions.past_title") }}</h2><span class="meta">{{ PastRows | length }}</span></div>
 <div class="stack">
 {% for r in PastRows %}
-<article class="card reveal past">
+<article class="card reveal past" data-size="sm">
 <span class="prep-pin pin-corner" tabindex="0" aria-label="{{ t("prep.label", pct(r.Prep)) }}"><span class="prep-dot lv{{ r.Level }}"></span><span class="pin-tip" aria-hidden="true">{{ t("prep.label", pct(r.Prep)) }}</span></span>
 <div class="card-head">
 <strong><a class="card-link" href="/auditions/{{ r.ID }}">{{ r.Name }}</a></strong>

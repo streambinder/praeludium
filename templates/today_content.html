@@ -119,7 +119,7 @@
 <section>
 <div class="section-head"><h2>{{ t("today.done_skipped") }}</h2><span class="meta">{{ tp("today.done_count", DoneCount) }}{% if Skipped %} · {{ tp("today.skipped_count", Skipped | length) }}{% endif %}</span></div>
 {% for it in Items %}{% if it.Practiced %}
-<article class="card plan-card done-card reveal">
+<article class="card plan-card done-card reveal" data-size="sm">
 <span class="badge done done-corner">✓ {{ dur(it.Logged) }}<span class="prep-pin" tabindex="0" aria-label="{{ t("prep.label", pct(it.Piece.Prep)) }}"><span class="prep-dot lv{{ it.Piece.Level }}"></span><span class="pin-tip" aria-hidden="true">{{ t("prep.label", pct(it.Piece.Prep)) }}</span></span></span>
 <div class="card-head">
 {% if it.Pool %}<strong>{% for m in it.Pool %}{% if not loop.first %} · {% endif %}<a class="card-link" href="/diary/piece/{{ m.ID }}">{{ m.Composer }} — {{ m.Work }}</a>{% endfor %}</strong>{% else %}<strong><a class="card-link" href="/diary/piece/{{ it.Piece.ID }}">{{ it.Piece.Composer }} — {{ it.Piece.Work }}</a></strong>{% endif %}
@@ -129,7 +129,7 @@
 </article>
 {% endif %}{% endfor %}
 {% for e in ExtraDone %}
-<article class="card plan-card done-card reveal">
+<article class="card plan-card done-card reveal" data-size="sm">
 <span class="badge done done-corner">✓ {{ dur(e.Logged) }}<span class="prep-pin" tabindex="0" aria-label="{{ t("prep.label", pct(e.P.Prep)) }}"><span class="prep-dot lv{{ e.P.Level }}"></span><span class="pin-tip" aria-hidden="true">{{ t("prep.label", pct(e.P.Prep)) }}</span></span></span>
 <div class="card-head">
 <strong><a class="card-link" href="/diary/piece/{{ e.P.ID }}">{{ e.P.Composer }} — {{ e.P.Work }}</a></strong>
@@ -138,7 +138,7 @@
 </article>
 {% endfor %}
 {% for e in Skipped %}
-<article class="card plan-card skipped-card reveal">
+<article class="card plan-card skipped-card reveal" data-size="sm">
 <span class="badge muted done-corner">{% if e.Auto %}{{ t("today.skipped_plan_badge") }}{% else %}{{ t("today.skipped_badge") }}{% endif %}<span class="prep-pin" tabindex="0" aria-label="{{ t("prep.label", pct(e.P.Prep)) }}"><span class="prep-dot lv{{ e.P.Level }}"></span><span class="pin-tip" aria-hidden="true">{{ t("prep.label", pct(e.P.Prep)) }}</span></span></span>
 <div class="card-head">
 <strong><a class="card-link" href="/diary/piece/{{ e.P.ID }}">{{ e.P.Composer }} — {{ e.P.Work }}</a></strong>

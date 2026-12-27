@@ -111,7 +111,7 @@
 
 <div class="stack">
 {% for d in Days %}
-<a class="card reveal day-link" href="/diary/day/{{ d.Date }}">
+<a class="card reveal day-link" data-size="sm" href="/diary/day/{{ d.Date }}">
 <div class="day-row">
 <span class="day-dot" aria-hidden="true"></span>
 <span class="day-date">{{ dateIT(d.Date) }}</span>

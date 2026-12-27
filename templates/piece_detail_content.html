@@ -91,7 +91,7 @@
 <div class="section-head"><h2>{{ t("piece.sessions") }}</h2><span class="meta">{{ Sessions | length }}</span></div>
 <div class="stack">
 {% for s in Sessions %}
-<article class="card reveal">
+<article class="card reveal" data-size="sm">
 <div class="card-head"><strong>{{ dateIT(s.Date) }}</strong>
 {% if s.Minutes > 0 %}<span class="badge"><span data-count="{{ s.Minutes }}">{{ dur(s.Minutes) }}</span></span>{% endif %}
 {% if s.Confidence > 0 %}<span class="badge kind">{{ t("session.security", s.Confidence) }}</span>{% endif %}

@@ -9,7 +9,7 @@
 {% if Mocks %}
 <div class="stack">
 {% for m in Mocks %}
-<article class="card reveal">
+<article class="card reveal" data-size="sm">
 <div class="card-head"><strong><a class="card-link" href="/auditions/{{ m.AuditionID }}/mock/{{ m.MockID }}">{{ t("mock.title") }} · {{ m.AuditionName }}</a></strong>
 <span class="badge">{{ t("mock.mean", m.Mean) }}/5</span></div>
 <div class="meta">{{ t("mock.progress", m.Rated, m.Total) }}{% if m.Skipped %} · {{ t("mock.skipped_count", m.Skipped) }}{% endif %}{% if m.RoundName %} · {{ m.RoundName }}{% endif %}</div>
@@ -19,7 +19,7 @@
 {% endif %}
 <div class="stack">
 {% for e in Entries %}
-<article class="card reveal">
+<article class="card reveal" data-size="sm">
 <span class="prep-pin pin-corner" tabindex="0" aria-label="{{ t("prep.label", pct(e.Prep)) }}"><span class="prep-dot lv{{ e.Level }}"></span><span class="pin-tip" aria-hidden="true">{{ t("prep.label", pct(e.Prep)) }}</span></span>
 <div class="card-head"><strong><a class="card-link" href="/diary/piece/{{ e.PieceID }}">{{ e.Title }}</a></strong>
 <span class="rec-head"><a class="meta" href="/diary/piece/{{ e.PieceID }}?date={{ Date }}#recorder">{{ t("rec.record") }}</a>{% if e.Minutes > 0 %}<span class="badge"><span data-count="{{ e.Minutes }}">{{ dur(e.Minutes) }}</span></span>{% endif %}</span>
@@ -35,7 +35,7 @@
 <div class="section-head"><h2>{{ t("day.skipped_title") }}</h2><span class="meta">{{ tp("day.skipped_meta", Skipped | length) }}</span></div>
 <div class="stack">
 {% for e in Skipped %}
-<article class="card plan-card skipped-card reveal">
+<article class="card plan-card skipped-card reveal" data-size="sm">
 <span class="badge muted done-corner">{% if e.Auto %}{{ t("today.skipped_plan_badge") }}{% else %}{{ t("today.skipped_badge") }}{% endif %}<span class="prep-pin" tabindex="0" aria-label="{{ t("prep.label", pct(e.P.Prep)) }}"><span class="prep-dot lv{{ e.P.Level }}"></span><span class="pin-tip" aria-hidden="true">{{ t("prep.label", pct(e.P.Prep)) }}</span></span></span>
 <div class="card-head">
 <strong><a class="card-link" href="/diary/piece/{{ e.P.ID }}">{{ e.P.Composer }} — {{ e.P.Work }}</a></strong>
