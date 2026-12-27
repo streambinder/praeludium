@@ -1005,7 +1005,7 @@ async fn auditions_list_and_diary_markers() {
     // The past audition shows the Past badge and no archived
     // string anywhere on the page.
     assert!(
-        body.contains("<span class=\"badge done\">past</span>"),
+        body.contains("<span class=\"badge muted\">past</span>"),
         "past badge on the list: {body}"
     );
     assert!(
@@ -1022,7 +1022,7 @@ async fn auditions_list_and_diary_markers() {
     assert_eq!(resp.status(), StatusCode::OK);
     let body = body_string(resp).await;
     assert!(
-        body.contains("<span class=\"badge done\">past</span>"),
+        body.contains("<span class=\"badge muted\">past</span>"),
         "past badge on the detail page: {body}"
     );
     assert!(
@@ -2890,7 +2890,7 @@ async fn enrollment_toggle_round_trips_and_past_sorts_last() {
         .await
         .unwrap();
     let body = body_string(resp).await;
-    assert!(body.contains("<span class=\"badge done\">past</span>"));
+    assert!(body.contains("<span class=\"badge muted\">past</span>"));
     assert!(!body.contains("/enrollment"));
 }
 
@@ -2951,8 +2951,15 @@ async fn seeded_pieces_keep_links_and_plan_follows_enrollment() {
     link(&app, mahler, unenrolled);
     // The pieces list shows the four former archived pieces with
     // their audition chips and no archived filter.
-    let resp = r.clone().oneshot(req("GET", "/pieces")).await.unwrap();
-    let body = body_string(resp).await;
+    let mut body = String::new();
+    for page in 1..=3 {
+        let resp = r
+            .clone()
+            .oneshot(req("GET", &format!("/pieces?page={page}")))
+            .await
+            .unwrap();
+        body.push_str(&body_string(resp).await);
+    }
     for piece in [
         "Concerto in Do maggiore",
         "Schumann — Concerto",
@@ -3600,5 +3607,140 @@ async fn layout_loads_pinned_cdn_assets_without_inline_scripts() {
     assert!(
         !body.contains("/static/recorder.js"),
         "recorder loads only where needed"
+    );
+}
+
+#[tokio::test]
+async fn pieces_pagination_pages_filters_and_clamp() {
+    let (r, app) = test_app();
+    for i in 0..30 {
+        seed_piece(&app, "Pager", &format!("Work {i:02}"), "solo", 2);
+    }
+    // Page 1 holds a full page and links onward with the
+    // filter preserved.
+    let resp = r
+        .clone()
+        .oneshot(req("GET", "/pieces?q=Pager"))
+        .await
+        .unwrap();
+    let body = body_string(resp).await;
+    assert!(body.contains("Work 00"), "first page starts the list");
+    assert!(
+        body.contains("q=Pager&amp;page=2"),
+        "next link preserves the search: {body}"
+    );
+    assert!(body.contains("Page 1 of 2"), "page indicator: {body}");
+    // Page 2 holds the remainder through htmx as a fragment.
+    let resp = r
+        .clone()
+        .oneshot(hx_req("/pieces?q=Pager&page=2"))
+        .await
+        .unwrap();
+    let body = body_string(resp).await;
+    assert!(body.contains("Work 29"), "second page ends the list");
+    assert!(!body.contains("<html"), "htmx page is a fragment");
+    // Out-of-range pages clamp to the last page.
+    let resp = r
+        .clone()
+        .oneshot(req("GET", "/pieces?q=Pager&page=99"))
+        .await
+        .unwrap();
+    let body = body_string(resp).await;
+    assert!(body.contains("Page 2 of 2"), "clamped page: {body}");
+    assert!(body.contains("Work 29"));
+}
+
+#[tokio::test]
+async fn settings_priorities_show_enrolled_upcoming_only() {
+    let (r, app) = test_app();
+    seed_audition(&app, "Enrolled Future", &days_ahead(30), 5);
+    seed_open_audition(&app, "Open Future", &days_ahead(40), 4);
+    seed_audition(&app, "Enrolled Past", &days_ago(10), 3);
+    let resp = r.clone().oneshot(req("GET", "/settings")).await.unwrap();
+    let body = body_string(resp).await;
+    let start = body.find("Current audition priorities").unwrap();
+    let section = &body[start..];
+    assert!(
+        section.contains("Enrolled Future"),
+        "enrolled upcoming listed"
+    );
+    assert!(!section.contains("Open Future"), "not enrolled hidden");
+    assert!(!section.contains("Enrolled Past"), "past hidden");
+}
+
+#[tokio::test]
+async fn auditions_split_past_and_reorder_updates_weights() {
+    let (r, app) = test_app();
+    {
+        let db = app.db.lock().unwrap();
+        for table in [
+            "piece_audition",
+            "audition_links",
+            "audition_rounds",
+            "enrollments",
+            "auditions",
+        ] {
+            db.execute(&format!("DELETE FROM {table}"), []).unwrap();
+        }
+    }
+    let past = seed_open_audition(&app, "Past Cup", &days_ago(5), 2);
+    let a = seed_audition(&app, "Alpha Cup", &days_ahead(30), 3);
+    let b = seed_open_audition(&app, "Beta Cup", &days_ahead(40), 5);
+    let c = seed_audition(&app, "Gamma Cup", &days_ahead(50), 4);
+    // Upcoming reads in priority order; past sits in its
+    // own section below.
+    let resp = r.clone().oneshot(req("GET", "/auditions")).await.unwrap();
+    let body = body_string(resp).await;
+    let beta = body.find("Beta Cup").unwrap();
+    let gamma = body.find("Gamma Cup").unwrap();
+    let alpha = body.find("Alpha Cup").unwrap();
+    let past_head = body.find("Past auditions").unwrap();
+    let past_pos = body.find("Past Cup").unwrap();
+    assert!(beta < gamma && gamma < alpha, "priority order: {body}");
+    assert!(
+        alpha < past_head && past_head < past_pos,
+        "past section last"
+    );
+    assert!(body.contains("data-drag-handle"), "drag handles render");
+    // Reorder through htmx: Alpha first, then Gamma, Beta.
+    let resp = r
+        .clone()
+        .oneshot(hx_form_req(
+            "/auditions/reorder",
+            &format!("order={a},{c},{b}"),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let body = body_string(resp).await;
+    assert!(!body.contains("<html"), "reorder returns the fragment");
+    assert!(
+        body.find("Alpha Cup").unwrap() < body.find("Gamma Cup").unwrap(),
+        "new order renders"
+    );
+    let weight = |id: i64| -> i64 {
+        let db = app.db.lock().unwrap();
+        db.query_row("SELECT weight FROM auditions WHERE id=?", [id], |row| {
+            row.get(0)
+        })
+        .unwrap()
+    };
+    assert_eq!(weight(a), 5, "first place is priority 5");
+    assert_eq!(weight(c), 4, "second of three is priority 4");
+    assert_eq!(weight(b), 3, "third place is priority 3");
+    assert_eq!(weight(past), 2, "past weight untouched");
+    // The plain move fallback swaps neighbours and redirects.
+    let resp = r
+        .clone()
+        .oneshot(form_req(&format!("/auditions/{b}/move"), "dir=up"))
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::SEE_OTHER);
+    assert_eq!(resp.headers().get(header::LOCATION).unwrap(), "/auditions");
+    let resp = r.clone().oneshot(req("GET", "/auditions")).await.unwrap();
+    let body = body_string(resp).await;
+    assert!(
+        body.find("Beta Cup").unwrap() < body.find("Gamma Cup").unwrap(),
+        "move persists after reload: {body}"
     );
 }

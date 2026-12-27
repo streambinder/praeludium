@@ -39,6 +39,9 @@
   --input: var(--line);
   --ring: var(--accent-bright);
   --font-sans: var(--font-body);
+  --space-s: 0.5rem;
+  --space-m: 0.9rem;
+  --space-l: 1.25rem;
 
   color-scheme: light;
 }
@@ -575,6 +578,8 @@ h2 {
   font-size: 1.25rem;
   line-height: 1;
   cursor: pointer;
+  align-items: center;
+  justify-content: center;
   box-shadow: 0 1px 4px rgb(33 28 21 / 15%);
   transform: translateY(-50%);
 }
@@ -777,8 +782,42 @@ h2 {
 .pager {
   display: flex;
   align-items: center;
-  gap: 0.75rem;
-  margin-top: 1rem;
+  flex-wrap: wrap;
+  gap: var(--space-s) 0.75rem;
+  margin-top: 1.1rem;
+}
+
+.pager-pages {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+.pager-num {
+  display: inline-grid;
+  place-items: center;
+  min-width: 2.25rem;
+  min-height: 2.25rem;
+  padding: 0.3rem 0.55rem;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--card);
+  color: var(--ink-soft);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  text-decoration: none;
+}
+
+.pager-num:hover {
+  color: var(--ink);
+  border-color: var(--accent);
+  background: rgb(138 90 46 / 8%);
+}
+
+.pager-num.current {
+  background: linear-gradient(135deg, var(--accent-deep), var(--accent));
+  border-color: transparent;
+  color: #fff;
 }
 
 .chip {
@@ -979,7 +1018,8 @@ a.card-link:hover {
 .section-head {
   display: flex;
   align-items: baseline;
-  gap: 0.7rem;
+  flex-wrap: wrap;
+  gap: 0.35rem 0.7rem;
   margin: 1.8rem 0 0.9rem;
 }
 
@@ -1013,6 +1053,16 @@ a.card-link:hover {
   background: rgb(138 90 46 / 10%);
   color: var(--accent-deep);
   border: 1px solid rgb(138 90 46 / 22%);
+}
+
+p .badge {
+  margin-inline: 0.3rem;
+  vertical-align: 0.08em;
+}
+
+h1 .badge {
+  margin-left: 0.4rem;
+  vertical-align: middle;
 }
 
 .badge.kind {
@@ -1205,7 +1255,8 @@ details[open] .details-body {
   );
   border: 1px solid rgb(138 90 46 / 18%);
   border-radius: var(--radius-s);
-  padding: 0.6rem 0.8rem;
+  padding: 0.7rem 0.9rem;
+  margin: 0.7rem 0;
   font-size: 0.9rem;
 }
 
@@ -1217,6 +1268,7 @@ details[open] .details-body {
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  gap: 0.45rem;
   min-height: 2.9rem;
   line-height: 1.25;
   padding: 0.65rem 1.25rem;
@@ -1257,6 +1309,13 @@ a.btn:not([data-variant]):hover {
 .btn:active {
   transform: translateY(1px) scale(0.99);
   box-shadow: 0 3px 10px -6px rgb(138 90 46 / 70%);
+}
+
+.btn[data-size="sm"] {
+  min-height: 2.25rem;
+  padding: 0.4rem 0.85rem;
+  font-size: 0.88rem;
+  border-radius: 9px;
 }
 
 .btn[data-variant="secondary"] {
@@ -1367,6 +1426,14 @@ input[type="range"] {
   accent-color: var(--accent);
   margin-top: 0.4rem;
   cursor: pointer;
+}
+
+label output {
+  display: inline-block;
+  margin-top: 0.3rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--accent-deep);
 }
 
 input[type="range"]::-webkit-slider-thumb {
@@ -1510,7 +1577,7 @@ label.check {
   width: 100%;
   height: auto;
   display: block;
-  margin-top: 0.4rem;
+  margin-top: 0.15rem;
 }
 
 .spark-grid {
@@ -1752,11 +1819,19 @@ a:hover {
   container-type: size;
 }
 
-.ptile:hover {
+.ptile:hover,
+.ptile:focus-visible {
   color: var(--ink);
-  filter: brightness(1.08);
+  filter: brightness(0.92) saturate(1.12);
+  box-shadow: inset 0 0 0 2px rgb(110 69 34 / 55%);
   transform: scale(1.02);
   z-index: 2;
+}
+
+.dark .ptile:hover,
+.dark .ptile:focus-visible {
+  filter: brightness(1.1) saturate(1.12);
+  box-shadow: inset 0 0 0 2px rgb(232 192 122 / 70%);
 }
 
 .diff-row {
@@ -1934,7 +2009,31 @@ a:hover {
   width: 100%;
   height: auto;
   display: block;
-  margin-top: 0.4rem;
+  margin-top: 0.15rem;
+}
+
+.panel:has(> .chart),
+.panel:has(> .spark) {
+  padding-block: 0.95rem;
+}
+
+.panel:has(> .chart) .empty-note,
+.panel:has(> .spark) .empty-note {
+  margin-bottom: 0.2rem;
+}
+
+.chart .bar:hover,
+.chart .bar:focus-visible {
+  fill: var(--accent-deep);
+  opacity: 1;
+  outline: none;
+}
+
+.chart circle:hover,
+.chart circle:focus-visible,
+.spark circle:focus-visible {
+  fill: var(--accent-bright);
+  outline: none;
 }
 
 .chart text {
@@ -2039,7 +2138,14 @@ a:hover {
 /* Played mock rows: the piece name takes every free pixel
   before the note and the security chip. */
 .stat-row.mock-played {
-  grid-template-columns: minmax(0, 1fr) auto auto;
+  grid-template-columns: minmax(0, 1fr) auto auto auto;
+  align-items: center;
+}
+
+.stat-row form.inline {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-s);
 }
 
 /* The choice badge floats at the top right of the current
@@ -2082,7 +2188,12 @@ a:hover {
 }
 
 .recorder {
-  margin-top: 0.4rem;
+  margin-top: var(--space-s);
+}
+
+.recorder + .empty-state,
+.recorder + .rec-list {
+  margin-top: var(--space-m);
 }
 
 .rec-row {
@@ -2090,6 +2201,11 @@ a:hover {
   gap: 0.6rem;
   align-items: center;
   flex-wrap: wrap;
+  margin-bottom: 0.7rem;
+}
+
+.rec-row:last-child {
+  margin-bottom: 0;
 }
 
 .rec-meter {
@@ -2126,7 +2242,10 @@ a:hover {
 
 .rec-actions {
   display: flex;
-  gap: 0.4rem;
+  gap: var(--space-s);
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: flex-end;
   margin-left: auto;
 }
 
@@ -2256,20 +2375,105 @@ form.htmx-request button[type="submit"] {
   color: var(--ink-soft);
 }
 
-/* Basecoat cards are flex columns with their own
-   spacing; the app cards keep block flow. */
+/* Basecoat cards are flex columns with overflow hidden;
+   the app cards keep block flow and visible overflow, so
+   pin tooltips and card shadows are never clipped. The
+   prep map and the plan card keep their own clipping. */
 .card,
 .panel {
   display: block;
-  padding: 1.25rem 1.3rem;
+  overflow: visible;
+  padding: var(--space-l) 1.3rem;
   border-radius: var(--radius);
 }
 
-.card > *,
-.panel > * {
-  padding-inline: 0;
+.card.prepmap {
+  overflow: hidden;
+}
+
+.card:has(> .pin-corner) .card-head {
+  padding-right: 1.6rem;
 }
 
 .card.filters {
   display: flex;
+}
+
+/* Immediate tooltip: one fixed element driven by
+   layout.js, so no ancestor overflow can clip it. */
+.app-tooltip {
+  position: fixed;
+  z-index: 60;
+  max-width: min(18rem, calc(100vw - 16px));
+  padding: 0.4rem 0.65rem;
+  border-radius: 9px;
+  background: var(--ink);
+  color: var(--bg);
+  font-size: 0.8rem;
+  font-weight: 600;
+  line-height: 1.35;
+  white-space: pre-line;
+  box-shadow: var(--shadow-lift);
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.08s ease;
+}
+
+.app-tooltip.show {
+  opacity: 1;
+}
+
+.js .pin-tip {
+  display: none;
+}
+
+[data-tooltip] {
+  cursor: pointer;
+}
+
+/* Auditions priority drag list. */
+.drag-handle {
+  position: relative;
+  z-index: 2;
+  display: inline-grid;
+  place-items: center;
+  width: 2rem;
+  height: 2.25rem;
+  padding: 0;
+  border: none;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--muted);
+  cursor: grab;
+  touch-action: none;
+  flex: none;
+}
+
+.drag-handle:hover {
+  color: var(--accent-deep);
+  background: rgb(138 90 46 / 9%);
+}
+
+.drag-handle:active {
+  cursor: grabbing;
+}
+
+.audition-card.dragging {
+  opacity: 0.75;
+  box-shadow: var(--shadow-lift);
+  z-index: 3;
+}
+
+.move-btns {
+  position: relative;
+  z-index: 2;
+  display: inline-flex;
+  gap: 0.35rem;
+  margin-left: auto;
+  padding-right: 1.6rem;
+}
+
+.mock-rate + form.inline {
+  display: inline-flex;
+  margin-top: 0.7rem;
 }

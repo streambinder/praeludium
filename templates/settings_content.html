@@ -57,8 +57,8 @@
 
 <section class="card panel reveal">
 <div class="section-head"><h2>{{ t("settings.priorities_title") }}</h2></div>
-<ul class="timeline">
+{% if Auditions %}<ul class="timeline">
 {% for c in Auditions %}<li><span class="when">{{ c.Name }}</span> {{ t("settings.priority_word") }} <strong>{{ c.Weight }}</strong> · {{ t("settings.audition_word") }} {{ dateIT(c.Date) }}</li>{% endfor %}
-</ul>
+</ul>{% else %}<p class="empty-note">{{ t("settings.priorities_empty") }}</p>{% endif %}
 <p><a href="/auditions">{{ t("settings.edit_auditions") }}</a></p>
 </section>

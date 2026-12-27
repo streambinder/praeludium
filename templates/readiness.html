@@ -27,13 +27,13 @@
 <section class="card panel reveal">
 <div class="section-head"><h2>{{ t("stats.conf_title") }}</h2></div>
 <p class="empty-note">{{ t("stats.conf_note") }}</p>
-<svg viewBox="0 0 740 176" class="chart" role="img" aria-label="{{ t("stats.conf_title") }}">
+<svg viewBox="0 0 740 168" class="chart" role="img" aria-label="{{ t("stats.conf_title") }}">
 {% for g in Conf.Grid %}<line x1="26" x2="712" y1="{{ g.Y }}" y2="{{ g.Y }}" class="grid"/><text x="18" y="{{ g.Y }}" dy="3.5" text-anchor="end">{{ g.Label }}</text>{% endfor %}
 <line x1="26" x2="26" y1="10" y2="138" class="axis"/>
 <polyline points="{{ Conf.MeanPts }}" class="mean"/>
-{% for d in Conf.Dots %}<circle cx="{{ d.X }}" cy="{{ d.Y }}" r="4"><title>{{ d.Title }}</title></circle>{% endfor %}
-<text x="{{ Conf.FirstX }}" y="162" text-anchor="middle">{{ dateDMY(Conf.First) }}</text>
-{% if not Conf.Single %}<text x="{{ Conf.LastX }}" y="162" text-anchor="middle">{{ dateDMY(Conf.Last) }}</text>{% endif %}
+{% for d in Conf.Dots %}<circle cx="{{ d.X }}" cy="{{ d.Y }}" r="4" tabindex="0" data-tooltip="{{ d.Title }}" aria-label="{{ d.Title }}"/>{% endfor %}
+<text x="{{ Conf.FirstX }}" y="160" text-anchor="middle">{{ dateDMY(Conf.First) }}</text>
+{% if not Conf.Single %}<text x="{{ Conf.LastX }}" y="160" text-anchor="middle">{{ dateDMY(Conf.Last) }}</text>{% endif %}
 </svg>
 </section>
 {% endif %}

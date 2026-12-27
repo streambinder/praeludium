@@ -1,6 +1,6 @@
 <div class="page-head">
 <span class="overline">{{ t("nav.auditions") }}</span>
-<h1><span class="prep-pin pin-title" tabindex="0" aria-label="{{ t("prep.label", pct(Audition.Prep)) }}"><span class="prep-dot lv{{ Audition.Level }}"></span><span class="pin-tip" aria-hidden="true">{{ t("prep.label", pct(Audition.Prep)) }}</span></span>{{ Audition.Name }}{% if Past %} <span class="badge done">{{ t("auditions.past_badge") }}</span>{% endif %}{% if Audition.Enrolled and not Past %} <span class="badge">{{ t("auditions.enrolled_badge") }}</span>{% endif %}</h1>
+<h1><span class="prep-pin pin-title" tabindex="0" aria-label="{{ t("prep.label", pct(Audition.Prep)) }}"><span class="prep-dot lv{{ Audition.Level }}"></span><span class="pin-tip" aria-hidden="true">{{ t("prep.label", pct(Audition.Prep)) }}</span></span>{{ Audition.Name }}{% if Past %} <span class="badge muted">{{ t("auditions.past_badge") }}</span>{% endif %}{% if Audition.Enrolled and not Past %} <span class="badge done">{{ t("auditions.enrolled_badge") }}</span>{% endif %}</h1>
 <p class="meta">{{ t("audition.date_label", dateIT(Audition.Date)) }} · {{ t("audition.priority_label", Audition.Weight) }} · {{ tp("pieces.linked", PieceCount) }} · {{ tp("resources.count", Links | length) }}</p>
 <div class="row btns">
 {% if not Past %}{% if Audition.Enrolled %}<form method="post" action="/auditions/{{ Audition.ID }}/enrollment" class="inline" hx-post="/auditions/{{ Audition.ID }}/enrollment" hx-target="#main" hx-swap="innerMorph"><div class="form-error" aria-live="polite"></div><button class="btn" data-variant="secondary" type="submit">{{ t("auditions.unenroll") }}</button></form>{% else %}<form method="post" action="/auditions/{{ Audition.ID }}/enrollment" class="inline" hx-post="/auditions/{{ Audition.ID }}/enrollment" hx-target="#main" hx-swap="innerMorph"><div class="form-error" aria-live="polite"></div><button class="btn" type="submit">{{ t("auditions.enroll") }}</button></form>{% endif %}{% endif %}
@@ -26,13 +26,13 @@
 <div class="section-head"><h2>{{ t("prepmap.title") }}</h2><span class="meta">{{ tp("prepmap.meta", PrepMap | length) }}</span></div>
 <div class="prepmap desk card panel reveal" role="img" aria-label="{{ t("prepmap.aria_audition") }}">
 <div class="ptiles">
-{% for tile in PrepMap %}<a class="ptile lv{{ tile.Level }}{{ tile.Corner }}" style="left:calc({{ cssf(tile.X) }}% + 3px);top:calc({{ cssf(tile.Y) }}% + 3px);width:calc({{ cssf(tile.W) }}% - 6px);height:calc({{ cssf(tile.H) }}% - 6px)" href="/diary/piece/{{ tile.PieceID }}" title="{{ tile.Title }}"><span class="ptile-label">{{ tile.Label }}</span>{% if tile.Optional %}<span class="ptile-badges"><span class="ptile-badge">{{ t("link.optional") }}</span>{% if tile.Hidden %}<span class="ptile-badge">{{ t("prepmap.hidden", tile.Hidden) }}</span>{% endif %}</span>{% endif %}</a>
+{% for tile in PrepMap %}<a class="ptile lv{{ tile.Level }}{{ tile.Corner }}" style="left:calc({{ cssf(tile.X) }}% + 3px);top:calc({{ cssf(tile.Y) }}% + 3px);width:calc({{ cssf(tile.W) }}% - 6px);height:calc({{ cssf(tile.H) }}% - 6px)" href="/diary/piece/{{ tile.PieceID }}" data-tooltip="{{ tile.Title }}" aria-label="{{ tile.Title }}"><span class="ptile-label">{{ tile.Label }}</span>{% if tile.Optional %}<span class="ptile-badges"><span class="ptile-badge">{{ t("link.optional") }}</span>{% if tile.Hidden %}<span class="ptile-badge">{{ t("prepmap.hidden", tile.Hidden) }}</span>{% endif %}</span>{% endif %}</a>
 {% endfor %}
 </div>
 </div>
 <div class="prepmap mob card panel reveal" role="img" aria-label="{{ t("prepmap.aria_audition") }}">
 <div class="ptiles">
-{% for tile in PrepMapMobile %}<a class="ptile lv{{ tile.Level }}{{ tile.Corner }}" style="left:calc({{ cssf(tile.X) }}% + 3px);top:calc({{ cssf(tile.Y) }}% + 3px);width:calc({{ cssf(tile.W) }}% - 6px);height:calc({{ cssf(tile.H) }}% - 6px)" href="/diary/piece/{{ tile.PieceID }}" title="{{ tile.Title }}"><span class="ptile-label">{{ tile.Label }}</span>{% if tile.Optional %}<span class="ptile-badges"><span class="ptile-badge">{{ t("link.optional") }}</span>{% if tile.Hidden %}<span class="ptile-badge">{{ t("prepmap.hidden", tile.Hidden) }}</span>{% endif %}</span>{% endif %}</a>
+{% for tile in PrepMapMobile %}<a class="ptile lv{{ tile.Level }}{{ tile.Corner }}" style="left:calc({{ cssf(tile.X) }}% + 3px);top:calc({{ cssf(tile.Y) }}% + 3px);width:calc({{ cssf(tile.W) }}% - 6px);height:calc({{ cssf(tile.H) }}% - 6px)" href="/diary/piece/{{ tile.PieceID }}" data-tooltip="{{ tile.Title }}" aria-label="{{ tile.Title }}"><span class="ptile-label">{{ tile.Label }}</span>{% if tile.Optional %}<span class="ptile-badges"><span class="ptile-badge">{{ t("link.optional") }}</span>{% if tile.Hidden %}<span class="ptile-badge">{{ t("prepmap.hidden", tile.Hidden) }}</span>{% endif %}</span>{% endif %}</a>
 {% endfor %}
 </div>
 </div>
@@ -71,7 +71,7 @@
 </section>
 <section>
 <div class="section-head"><h2>{{ t("mock.history") }}</h2><span class="meta">{{ Mocks | length }}</span></div>
-<p><a class="btn" href="/auditions/{{ Audition.ID }}/mock">{{ t("mock.start") }}</a> <a class="btn" data-variant="secondary" href="/auditions/{{ Audition.ID }}/readiness">{{ t("ready.title") }}</a></p>
+<div class="row btns"><a class="btn" href="/auditions/{{ Audition.ID }}/mock">{{ t("mock.start") }}</a><a class="btn" data-variant="secondary" href="/auditions/{{ Audition.ID }}/readiness">{{ t("ready.title") }}</a></div>
 {% if Mocks %}
 <div class="stack">
 {% for m in Mocks %}

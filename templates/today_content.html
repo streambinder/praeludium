@@ -88,7 +88,7 @@
 <p class="formula">{{ t("score.formula") }}{{ f1(it.Base) }} × {{ f1(it.Urgency) }} × {{ f1(it.Need) }} × {{ f1(it.Recency) }}{% if it.Diff > 1.0 %} × {{ f1(it.Diff) }}{% endif %}{% if it.Rest < 1.0 %} × {{ f1(it.Rest) }}{% endif %} = <strong>{{ f1(it.Score) }}</strong></p>
 </div>
 </details>
-<form method="post" action="/session" class="checkin" hx-post="/session" hx-target="#main" hx-swap="innerMorph"><div class="form-error" aria-live="polite"></div>
+<form method="post" action="/session" class="checkin" data-fresh="checkin-{{ it.Piece.ID }}" hx-post="/session" hx-target="#main" hx-swap="innerMorph"><div class="form-error" aria-live="polite"></div>
 {% if it.Pool %}<label>{{ t("today.piece") }} <select class="select" name="piece_id" required>{% for m in it.Pool %}<option value="{{ m.ID }}">{{ m.Composer }} — {{ m.Work }}{% if m.Movement %} ({{ m.Movement }}){% endif %}</option>{% endfor %}</select></label>
 <div class="timer" data-manual="1" data-piece="{{ it.Piece.ID }}" data-day="{{ Date }}" data-suggested="{{ it.Minutes }}">{% else %}<input type="hidden" name="piece_id" value="{{ it.Piece.ID }}">
 <div class="timer" data-piece="{{ it.Piece.ID }}" data-day="{{ Date }}" data-suggested="{{ it.Minutes }}">{% endif %}
@@ -98,11 +98,11 @@
 </div>
 <div class="row">
 <label>{{ t("today.minutes") }} <input class="input" type="number" name="minutes" value="{{ it.Minutes }}" min="0" max="600"></label>
-<label>{{ t("field.security") }} <input class="input" type="range" name="confidence" min="1" max="5" step="1" value="{{ f0(it.Conf) }}" data-output="{}/5"> <output>{{ f0(it.Conf) }}/5</output></label>
+<label>{{ t("field.security") }} <input class="input" id="confidence-{{ it.Piece.ID }}" type="range" name="confidence" min="1" max="5" step="1" value="{{ f0(it.Conf) }}" data-output="{}/5" data-fresh-control> <output>{{ f0(it.Conf) }}/5</output></label>
 </div>
 <label>{{ t("field.metronome") }} <input class="input" type="number" name="bpm" min="1" max="400" placeholder="{{ t("field.optional") }}"></label>
 {% if it.Segments and not it.Pool %}<label>{{ t("segment.field") }} <select class="select" name="segment_id"><option value="">{{ t("segment.whole") }}</option>{% for seg in it.Segments %}<option value="{{ seg.ID }}">{{ seg.Label }}</option>{% endfor %}</select></label>
-{% endif %}<label>{{ t("field.note") }} <input class="input" type="text" name="note" placeholder="{{ t("today.note_ph") }}"></label>
+{% endif %}<label>{{ t("field.note") }} <input class="input" id="note-{{ it.Piece.ID }}" type="text" name="note" placeholder="{{ t("today.note_ph") }}" data-fresh-control></label>
 <div class="row btns">
 <button class="btn" type="submit" formaction="/session">{{ t("today.log") }}</button>
 <button type="submit" formaction="/session/skip" hx-post="/session/skip" class="btn skip-btn" data-variant="secondary">{{ t("today.skip") }}</button>

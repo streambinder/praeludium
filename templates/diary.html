@@ -17,13 +17,13 @@
 <div class="section-head"><h2>{{ t("prepmap.title") }}</h2><span class="meta">{{ tp("prepmap.meta", PrepMap | length) }}</span></div>
 <div class="prepmap desk card panel reveal" role="img" aria-label="{{ t("prepmap.aria_all") }}">
 <div class="ptiles">
-{% for tile in PrepMap %}<a class="ptile lv{{ tile.Level }}{{ tile.Corner }}" style="left:calc({{ cssf(tile.X) }}% + 3px);top:calc({{ cssf(tile.Y) }}% + 3px);width:calc({{ cssf(tile.W) }}% - 6px);height:calc({{ cssf(tile.H) }}% - 6px)" href="/diary/piece/{{ tile.PieceID }}" title="{{ tile.Title }}"><span class="ptile-label">{{ tile.Label }}</span>{% if tile.Optional %}<span class="ptile-badges"><span class="ptile-badge">{{ t("link.optional") }}</span>{% if tile.Hidden %}<span class="ptile-badge">{{ t("prepmap.hidden", tile.Hidden) }}</span>{% endif %}</span>{% endif %}</a>
+{% for tile in PrepMap %}<a class="ptile lv{{ tile.Level }}{{ tile.Corner }}" style="left:calc({{ cssf(tile.X) }}% + 3px);top:calc({{ cssf(tile.Y) }}% + 3px);width:calc({{ cssf(tile.W) }}% - 6px);height:calc({{ cssf(tile.H) }}% - 6px)" href="/diary/piece/{{ tile.PieceID }}" data-tooltip="{{ tile.Title }}" aria-label="{{ tile.Title }}"><span class="ptile-label">{{ tile.Label }}</span>{% if tile.Optional %}<span class="ptile-badges"><span class="ptile-badge">{{ t("link.optional") }}</span>{% if tile.Hidden %}<span class="ptile-badge">{{ t("prepmap.hidden", tile.Hidden) }}</span>{% endif %}</span>{% endif %}</a>
 {% endfor %}
 </div>
 </div>
 <div class="prepmap mob card panel reveal" role="img" aria-label="{{ t("prepmap.aria_all") }}">
 <div class="ptiles">
-{% for tile in PrepMapMobile %}<a class="ptile lv{{ tile.Level }}{{ tile.Corner }}" style="left:calc({{ cssf(tile.X) }}% + 3px);top:calc({{ cssf(tile.Y) }}% + 3px);width:calc({{ cssf(tile.W) }}% - 6px);height:calc({{ cssf(tile.H) }}% - 6px)" href="/diary/piece/{{ tile.PieceID }}" title="{{ tile.Title }}"><span class="ptile-label">{{ tile.Label }}</span>{% if tile.Optional %}<span class="ptile-badges"><span class="ptile-badge">{{ t("link.optional") }}</span>{% if tile.Hidden %}<span class="ptile-badge">{{ t("prepmap.hidden", tile.Hidden) }}</span>{% endif %}</span>{% endif %}</a>
+{% for tile in PrepMapMobile %}<a class="ptile lv{{ tile.Level }}{{ tile.Corner }}" style="left:calc({{ cssf(tile.X) }}% + 3px);top:calc({{ cssf(tile.Y) }}% + 3px);width:calc({{ cssf(tile.W) }}% - 6px);height:calc({{ cssf(tile.H) }}% - 6px)" href="/diary/piece/{{ tile.PieceID }}" data-tooltip="{{ tile.Title }}" aria-label="{{ tile.Title }}"><span class="ptile-label">{{ tile.Label }}</span>{% if tile.Optional %}<span class="ptile-badges"><span class="ptile-badge">{{ t("link.optional") }}</span>{% if tile.Hidden %}<span class="ptile-badge">{{ t("prepmap.hidden", tile.Hidden) }}</span>{% endif %}</span>{% endif %}</a>
 {% endfor %}
 </div>
 </div>
@@ -43,8 +43,8 @@
 <div class="card panel reveal">
 <div class="section-head"><h2>{{ t("stats.dist_title") }}</h2><span class="meta">{{ tp("pieces.count", Stats.DistPieces) }}</span></div>
 <p class="empty-note">{{ t("stats.dist_note") }}</p>
-<svg viewBox="0 0 740 190" class="chart" role="img" aria-label="{{ t("stats.dist_title") }}">
-{% for b in Stats.Dist.Bars %}<rect x="{{ b.X }}" y="{{ b.Y }}" width="{{ b.W }}" height="{{ b.H }}" rx="4" class="bar"/><text x="{{ b.CX }}" y="{{ b.CountY }}" text-anchor="middle" class="count">{{ b.Count }}</text><text x="{{ b.CX }}" y="172" text-anchor="middle">{{ b.Label }}</text>{% endfor %}
+<svg viewBox="0 0 740 182" class="chart" role="img" aria-label="{{ t("stats.dist_title") }}">
+{% for b in Stats.Dist.Bars %}<rect x="{{ b.X }}" y="{{ b.Y }}" width="{{ b.W }}" height="{{ b.H }}" rx="4" class="bar" tabindex="0" data-tooltip="{{ b.Count }}{% if b.Label %} · {{ b.Label }}{% endif %}" aria-label="{{ b.Count }}{% if b.Label %} · {{ b.Label }}{% endif %}"/><text x="{{ b.CX }}" y="{{ b.CountY }}" text-anchor="middle" class="count">{{ b.Count }}</text><text x="{{ b.CX }}" y="170" text-anchor="middle">{{ b.Label }}</text>{% endfor %}
 </svg>
 </div>
 {% endif %}
@@ -52,15 +52,15 @@
 <div class="card panel reveal">
 <div class="section-head"><h2>{{ t("stats.hours_title") }}</h2></div>
 <p class="empty-note">{{ t("stats.hours_note") }}</p>
-<svg viewBox="0 0 740 176" class="chart" role="img" aria-label="{{ t("stats.hours_title") }}">
+<svg viewBox="0 0 740 168" class="chart" role="img" aria-label="{{ t("stats.hours_title") }}">
 {% for g in Stats.Weeks.Grid %}<line x1="26" x2="712" y1="{{ g.Y }}" y2="{{ g.Y }}" class="grid"/><text x="18" y="{{ g.Y }}" dy="3.5" text-anchor="end">{{ g.Label }}</text>{% endfor %}
 <line x1="26" x2="26" y1="10" y2="138" class="axis"/>
 <polyline points="{{ Stats.Weeks.HiPts }}" class="hi"/>
 <polyline points="{{ Stats.Weeks.LoPts }}" class="lo"/>
 <polyline points="{{ Stats.Weeks.MeanPts }}" class="mean"/>
-{% for d in Stats.Weeks.Dots %}<circle cx="{{ d.X }}" cy="{{ d.Y }}" r="4"><title>{{ d.Title }}</title></circle>{% endfor %}
-<text x="{{ Stats.Weeks.FirstX }}" y="162" text-anchor="middle">{{ dateDMY(Stats.Weeks.First) }}</text>
-{% if not Stats.Weeks.Single %}<text x="{{ Stats.Weeks.LastX }}" y="162" text-anchor="middle">{{ dateDMY(Stats.Weeks.Last) }}</text>{% endif %}
+{% for d in Stats.Weeks.Dots %}<circle cx="{{ d.X }}" cy="{{ d.Y }}" r="4" tabindex="0" data-tooltip="{{ d.Title }}" aria-label="{{ d.Title }}"/>{% endfor %}
+<text x="{{ Stats.Weeks.FirstX }}" y="160" text-anchor="middle">{{ dateDMY(Stats.Weeks.First) }}</text>
+{% if not Stats.Weeks.Single %}<text x="{{ Stats.Weeks.LastX }}" y="160" text-anchor="middle">{{ dateDMY(Stats.Weeks.Last) }}</text>{% endif %}
 </svg>
 <div class="stats-legend"><span><i class="sw mean"></i>{{ t("stats.mean") }}</span><span><i class="sw hi"></i>{{ t("stats.p95") }}</span><span><i class="sw lo"></i>{{ t("stats.p05") }}</span></div>
 </div>
@@ -87,13 +87,13 @@
 <div class="card panel reveal">
 <div class="section-head"><h2>{{ t("stats.conf_title") }}</h2></div>
 <p class="empty-note">{{ t("stats.conf_note") }}</p>
-<svg viewBox="0 0 740 176" class="chart" role="img" aria-label="{{ t("stats.conf_title") }}">
+<svg viewBox="0 0 740 168" class="chart" role="img" aria-label="{{ t("stats.conf_title") }}">
 {% for g in Stats.Conf.Grid %}<line x1="26" x2="712" y1="{{ g.Y }}" y2="{{ g.Y }}" class="grid"/><text x="18" y="{{ g.Y }}" dy="3.5" text-anchor="end">{{ g.Label }}</text>{% endfor %}
 <line x1="26" x2="26" y1="10" y2="138" class="axis"/>
 <polyline points="{{ Stats.Conf.MeanPts }}" class="mean"/>
-{% for d in Stats.Conf.Dots %}<circle cx="{{ d.X }}" cy="{{ d.Y }}" r="4"><title>{{ d.Title }}</title></circle>{% endfor %}
-<text x="{{ Stats.Conf.FirstX }}" y="162" text-anchor="middle">{{ dateDMY(Stats.Conf.First) }}</text>
-{% if not Stats.Conf.Single %}<text x="{{ Stats.Conf.LastX }}" y="162" text-anchor="middle">{{ dateDMY(Stats.Conf.Last) }}</text>{% endif %}
+{% for d in Stats.Conf.Dots %}<circle cx="{{ d.X }}" cy="{{ d.Y }}" r="4" tabindex="0" data-tooltip="{{ d.Title }}" aria-label="{{ d.Title }}"/>{% endfor %}
+<text x="{{ Stats.Conf.FirstX }}" y="160" text-anchor="middle">{{ dateDMY(Stats.Conf.First) }}</text>
+{% if not Stats.Conf.Single %}<text x="{{ Stats.Conf.LastX }}" y="160" text-anchor="middle">{{ dateDMY(Stats.Conf.Last) }}</text>{% endif %}
 </svg>
 </div>
 {% endif %}
@@ -101,8 +101,8 @@
 <div class="card panel reveal">
 <div class="section-head"><h2>{{ t("stats.const_title") }}</h2><span class="meta">{{ tp("stats.streak", Stats.Streak) }}</span></div>
 <p class="empty-note">{{ t("stats.const_note") }}</p>
-<svg viewBox="0 0 740 190" class="chart" role="img" aria-label="{{ t("stats.const_title") }}">
-{% for b in Stats.Const.Bars %}<rect x="{{ b.X }}" y="{{ b.Y }}" width="{{ b.W }}" height="{{ b.H }}" rx="4" class="bar"/><text x="{{ b.CX }}" y="{{ b.CountY }}" text-anchor="middle" class="count">{{ b.Count }}</text><text x="{{ b.CX }}" y="172" text-anchor="middle">{{ b.Label }}</text>{% endfor %}
+<svg viewBox="0 0 740 182" class="chart" role="img" aria-label="{{ t("stats.const_title") }}">
+{% for b in Stats.Const.Bars %}<rect x="{{ b.X }}" y="{{ b.Y }}" width="{{ b.W }}" height="{{ b.H }}" rx="4" class="bar" tabindex="0" data-tooltip="{{ b.Count }}{% if b.Label %} · {{ b.Label }}{% endif %}" aria-label="{{ b.Count }}{% if b.Label %} · {{ b.Label }}{% endif %}"/><text x="{{ b.CX }}" y="{{ b.CountY }}" text-anchor="middle" class="count">{{ b.Count }}</text><text x="{{ b.CX }}" y="170" text-anchor="middle">{{ b.Label }}</text>{% endfor %}
 </svg>
 </div>
 {% endif %}
@@ -127,9 +127,9 @@
 </div>
 {% if HasPager %}
 <nav class="pager">
-{% if PrevHref %}<a class="btn" data-variant="secondary" href="{{ PrevHref }}">{{ t("pager.prev") }}</a>{% endif %}
+{% if PrevHref %}<a class="btn" data-variant="secondary" data-size="sm" href="{{ PrevHref }}">{{ t("pager.prev") }}</a>{% endif %}
 <span class="meta">{{ t("pager.page", Page, Pages) }}</span>
-{% if NextHref %}<a class="btn" data-variant="secondary" href="{{ NextHref }}">{{ t("pager.next") }}</a>{% endif %}
+{% if NextHref %}<a class="btn" data-variant="secondary" data-size="sm" href="{{ NextHref }}">{{ t("pager.next") }}</a>{% endif %}
 </nav>
 {% endif %}
 {% endblock %}
