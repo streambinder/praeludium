@@ -3932,6 +3932,7 @@ pub async fn handle_static(Path(path): Path<String>) -> Response {
         Some("svg") => "image/svg+xml",
         Some("png") => "image/png",
         Some("ico") => "image/x-icon",
+        Some("webmanifest") => "application/manifest+json",
         _ => "application/octet-stream",
     };
     Response::builder()
