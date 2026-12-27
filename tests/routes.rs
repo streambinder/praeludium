@@ -577,6 +577,49 @@ async fn legacy_redirects_and_static() {
     assert_eq!(resp.status(), StatusCode::METHOD_NOT_ALLOWED);
 }
 
+/// The web app manifest carries the maskable and monochrome icons
+/// Android needs for adaptive and themed launcher icons; without
+/// it the home-screen shortcut falls back to the favicon and the
+/// system auto-themes it inverted.
+#[tokio::test]
+async fn manifest_and_launcher_icons() {
+    let r = test_router();
+    let resp = r
+        .clone()
+        .oneshot(req("GET", "/static/manifest.webmanifest"))
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    assert_eq!(
+        resp.headers().get(header::CONTENT_TYPE).unwrap(),
+        "application/manifest+json"
+    );
+    let body = body_string(resp).await;
+    assert!(body.contains("\"purpose\": \"maskable\""), "{body}");
+    assert!(body.contains("\"purpose\": \"monochrome\""), "{body}");
+    for icon in [
+        "/static/icon-192.png",
+        "/static/icon-512.png",
+        "/static/icon-maskable-512.png",
+        "/static/icon-monochrome-512.png",
+    ] {
+        let resp = r.clone().oneshot(req("GET", icon)).await.unwrap();
+        assert_eq!(resp.status(), StatusCode::OK, "{icon}");
+        assert_eq!(
+            resp.headers().get(header::CONTENT_TYPE).unwrap(),
+            "image/png",
+            "{icon}"
+        );
+    }
+    let resp = r.clone().oneshot(req("GET", "/")).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let body = body_string(resp).await;
+    assert!(
+        body.contains("<link rel=\"manifest\" href=\"/static/manifest.webmanifest\">"),
+        "layout links the manifest"
+    );
+}
+
 #[tokio::test]
 async fn recording_upload_share_and_range() {
     let dir = std::env::temp_dir().join(format!("praeludium-test-rec-{}", std::process::id()));
