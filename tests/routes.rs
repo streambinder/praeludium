@@ -920,6 +920,47 @@ async fn settings_save_and_diary_filter() {
 }
 
 #[tokio::test]
+async fn diary_all_map_hides_past_only_pieces() {
+    let (r, app) = test_app();
+    let past = seed_audition(&app, "Pastcup", "2000-01-01", 3);
+    let next = seed_audition(&app, "Nextcup", "2999-01-01", 3);
+    let past_only = seed_piece(&app, "Pastonly", "Work", "solo", 3);
+    let shared = seed_piece(&app, "Sharedpiece", "Work", "solo", 3);
+    let future_only = seed_piece(&app, "Futureonly", "Work", "solo", 3);
+    link(&app, past_only, past);
+    link(&app, shared, past);
+    link(&app, shared, next);
+    link(&app, future_only, next);
+
+    let resp = r.clone().oneshot(req("GET", "/diary")).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let body = body_string(resp).await;
+    assert!(
+        body.contains("Sharedpiece"),
+        "shared piece stays in all view"
+    );
+    assert!(body.contains("Futureonly"), "future piece in all view");
+    assert!(
+        !body.contains("Pastonly"),
+        "past-only piece hidden in all view"
+    );
+
+    let resp = r
+        .clone()
+        .oneshot(req("GET", &format!("/diary?c={past}")))
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let body = body_string(resp).await;
+    assert!(body.contains("Pastonly"), "past chip shows its pieces");
+    assert!(body.contains("Sharedpiece"), "past chip shows shared piece");
+    assert!(
+        !body.contains("Futureonly"),
+        "past chip hides future-only piece"
+    );
+}
+
+#[tokio::test]
 async fn mock_with_round_and_rerate_guard() {
     let (r, app) = test_app();
     let aid = seed_audition(&app, "Cup", "2027-01-10", 4);
@@ -2266,7 +2307,11 @@ async fn mock_rating_moves_preparation_and_shows_in_diary() {
     seed_session(&app, &days_ago(2), piece, 60, 2, "");
 
     let tile = |app: &App, selected: Option<std::collections::HashSet<i64>>| {
-        app.prep_tiles_for(&today(), 1.6, selected.as_ref(), "en")
+        let filter = match &selected {
+            Some(sel) => praeludium::prepmap::PrepFilter::Selected(sel),
+            None => praeludium::prepmap::PrepFilter::All,
+        };
+        app.prep_tiles_for(&today(), 1.6, filter, "en")
             .unwrap()
             .into_iter()
             .find(|t| t.piece_id == piece)

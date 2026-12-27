@@ -174,6 +174,23 @@ fn linked_audition_ids(pieces: &[crate::db::Piece]) -> Vec<i64> {
     ids
 }
 
+/// Which pieces a preparation map view shows.
+#[derive(Clone, Copy)]
+pub enum PrepFilter<'a> {
+    /// Every piece, for preparation statistics over all
+    /// auditions, past included.
+    All,
+    /// Pieces linked to at least one explicitly selected
+    /// audition. A single selection also scopes tiles to
+    /// that audition and merges its choice clusters.
+    Selected(&'a std::collections::HashSet<i64>),
+    /// Pieces linked to at least one upcoming audition: the
+    /// diary all view. Past-only pieces appear only when
+    /// their audition is selected. This stays a wide view,
+    /// so clusters do not merge and sessions stay global.
+    Upcoming(&'a std::collections::HashSet<i64>),
+}
+
 impl App {
     /// The mean preparation of every audition over its readiness
     /// units: each choice cluster counts once, at its best member.
@@ -262,16 +279,15 @@ impl App {
     /// The treemap tiles for every active piece, laid out with the
     /// given aspect bias.
     pub fn prep_tiles(&self, today: &str, bias: f64, lang: &str) -> Result<Vec<PrepTile>> {
-        self.prep_tiles_for(today, bias, None, lang)
+        self.prep_tiles_for(today, bias, PrepFilter::All, lang)
     }
 
-    /// Build the preparation map tiles; when selected is non-empty
-    /// only pieces linked to at least one selected audition appear.
+    /// Build the preparation map tiles for one filter view.
     pub fn prep_tiles_for(
         &self,
         today_str: &str,
         bias: f64,
-        selected: Option<&std::collections::HashSet<i64>>,
+        filter: PrepFilter<'_>,
         lang: &str,
     ) -> Result<Vec<PrepTile>> {
         let pieces = self.list_pieces(0, "", "")?;
@@ -281,13 +297,21 @@ impl App {
         // A view filtered to exactly one audition reads each
         // tile through that link: sessions outside the link scope
         // do not raise the tile. Wider views stay piece-global.
-        let scope_audition = match selected {
-            Some(sel) if sel.len() == 1 => sel.iter().next().copied(),
-            _ => None,
+        let (inclusion, scope_audition) = match filter {
+            PrepFilter::All => (None, None),
+            PrepFilter::Selected(sel) => (
+                Some(sel),
+                if sel.len() == 1 {
+                    sel.iter().next().copied()
+                } else {
+                    None
+                },
+            ),
+            PrepFilter::Upcoming(sel) => (Some(sel), None),
         };
         let mut tiles = Vec::with_capacity(pieces.len());
         for p in &pieces {
-            if let Some(sel) = selected
+            if let Some(sel) = inclusion
                 && !piece_in_auditions(p, sel)
             {
                 continue;
@@ -823,7 +847,12 @@ mod tests {
         // audition: wider views keep one tile per piece.
         let selected: std::collections::HashSet<i64> = [aid].into_iter().collect();
         let tiles = app
-            .prep_tiles_for("2026-10-14", PREP_BIAS_DESKTOP, Some(&selected), "en")
+            .prep_tiles_for(
+                "2026-10-14",
+                PREP_BIAS_DESKTOP,
+                PrepFilter::Selected(&selected),
+                "en",
+            )
             .unwrap();
         let merged = tiles
             .iter()
@@ -853,7 +882,12 @@ mod tests {
         }
         let selected: std::collections::HashSet<i64> = [aid].into_iter().collect();
         let tiles = app
-            .prep_tiles_for("2026-10-14", PREP_BIAS_DESKTOP, Some(&selected), "en")
+            .prep_tiles_for(
+                "2026-10-14",
+                PREP_BIAS_DESKTOP,
+                PrepFilter::Selected(&selected),
+                "en",
+            )
             .unwrap();
         let merged = tiles.iter().find(|t| t.optional).expect("merged pool tile");
         assert_eq!(merged.label, "Comp — One\nComp — Two");
@@ -870,11 +904,75 @@ mod tests {
         }
         let selected: std::collections::HashSet<i64> = [aid].into_iter().collect();
         let tiles = app
-            .prep_tiles_for("2026-10-14", PREP_BIAS_DESKTOP, Some(&selected), "en")
+            .prep_tiles_for(
+                "2026-10-14",
+                PREP_BIAS_DESKTOP,
+                PrepFilter::Selected(&selected),
+                "en",
+            )
             .unwrap();
         let merged = tiles.iter().find(|t| t.optional).expect("merged pool tile");
         assert_eq!(merged.label, "Comp — One\nComp — Two");
         assert_eq!(merged.hidden, 0);
+    }
+
+    #[test]
+    fn upcoming_filter_hides_past_only_pieces() {
+        let app = test_app();
+        let (past, upcoming) = {
+            let db = app.db.lock().unwrap();
+            db.execute("DELETE FROM pieces", []).unwrap();
+            db.execute("DELETE FROM auditions", []).unwrap();
+            db.execute(
+                "INSERT INTO auditions (name, audition_date, weight) VALUES ('Past', '2026-10-01', 3), ('Next', '2026-11-10', 3)",
+                [],
+            )
+            .unwrap();
+            let upcoming = db.last_insert_rowid();
+            let past = upcoming - 1;
+            db.execute(
+                "INSERT INTO pieces (composer, work, difficulty) VALUES ('Pastonly', 'Work', 3), ('Shared', 'Work', 3), ('Futureonly', 'Work', 3), ('Unlinked', 'Work', 3)",
+                [],
+            )
+            .unwrap();
+            let unlinked = db.last_insert_rowid();
+            let future_only = unlinked - 1;
+            let shared = unlinked - 2;
+            let past_only = unlinked - 3;
+            db.execute(
+                "INSERT INTO piece_audition (piece_id, audition_id) VALUES (?, ?), (?, ?), (?, ?), (?, ?)",
+                rusqlite::params![past_only, past, shared, past, shared, upcoming, future_only, upcoming],
+            )
+            .unwrap();
+            (past, upcoming)
+        };
+        let upcoming_sel: std::collections::HashSet<i64> = [upcoming].into_iter().collect();
+        let tiles = app
+            .prep_tiles_for(
+                "2026-10-14",
+                PREP_BIAS_DESKTOP,
+                PrepFilter::Upcoming(&upcoming_sel),
+                "en",
+            )
+            .unwrap();
+        let labels: Vec<&str> = tiles.iter().map(|t| t.label.as_str()).collect();
+        assert_eq!(tiles.len(), 2, "{labels:?}");
+        assert!(labels.contains(&"Shared — Work"));
+        assert!(labels.contains(&"Futureonly — Work"));
+
+        let past_sel: std::collections::HashSet<i64> = [past].into_iter().collect();
+        let tiles = app
+            .prep_tiles_for(
+                "2026-10-14",
+                PREP_BIAS_DESKTOP,
+                PrepFilter::Selected(&past_sel),
+                "en",
+            )
+            .unwrap();
+        let labels: Vec<&str> = tiles.iter().map(|t| t.label.as_str()).collect();
+        assert_eq!(tiles.len(), 2, "{labels:?}");
+        assert!(labels.contains(&"Pastonly — Work"));
+        assert!(labels.contains(&"Shared — Work"));
     }
 
     /// Two pieces in one choice, one practiced: the pool tile
@@ -926,7 +1024,12 @@ mod tests {
             .expect("best member tile");
         let selected: std::collections::HashSet<i64> = [aid].into_iter().collect();
         let tiles = app
-            .prep_tiles_for("2026-10-14", PREP_BIAS_DESKTOP, Some(&selected), "en")
+            .prep_tiles_for(
+                "2026-10-14",
+                PREP_BIAS_DESKTOP,
+                PrepFilter::Selected(&selected),
+                "en",
+            )
             .unwrap();
         let merged = tiles
             .iter()

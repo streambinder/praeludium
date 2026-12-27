@@ -2417,14 +2417,19 @@ pub async fn audition_detail_response(
     }
     let filter: HashSet<i64> = [c.id].into_iter().collect();
     let today = today_str();
-    let prep = match app.prep_tiles_for(&today, PREP_BIAS_DESKTOP, Some(&filter), &lang) {
+    let prep = match app.prep_tiles_for(
+        &today,
+        PREP_BIAS_DESKTOP,
+        crate::prepmap::PrepFilter::Selected(&filter),
+        &lang,
+    ) {
         Ok(v) => v,
         Err(e) => return err500(&e),
     };
     let prep_mobile = match app.prep_tiles_for(
         &today,
         crate::prepmap::PREP_BIAS_MOBILE,
-        Some(&filter),
+        crate::prepmap::PrepFilter::Selected(&filter),
         &lang,
     ) {
         Ok(v) => v,
@@ -2647,7 +2652,16 @@ pub async fn handle_diary(
             prep: chip_means.get(&c.id).copied().unwrap_or(0.0),
         });
     }
-    let filter = if valid.is_empty() { None } else { Some(&valid) };
+    // The all view shows upcoming auditions only: pieces of
+    // past auditions appear when their chip is selected. The
+    // filter feeds the map alone; statistics and days keep
+    // their full history.
+    let upcoming: HashSet<i64> = auditions.iter().filter(|c| !c.past).map(|c| c.id).collect();
+    let filter = if valid.is_empty() {
+        crate::prepmap::PrepFilter::Upcoming(&upcoming)
+    } else {
+        crate::prepmap::PrepFilter::Selected(&valid)
+    };
     let today = today_str();
     let prep = match app.prep_tiles_for(&today, PREP_BIAS_DESKTOP, filter, &lang) {
         Ok(v) => v,
