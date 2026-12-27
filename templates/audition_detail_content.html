@@ -12,7 +12,7 @@
 <div class="section-head"><h2>{{ t("detail.resources") }}</h2></div>
 <div class="stack">
 {% for l in Links %}
-<article class="card reveal res-card">
+<article class="card reveal res-card" data-size="sm">
 <div class="card-head"><strong><a class="card-link" href="{{ l.URL }}" target="_blank" rel="noopener">{{ l.Label }} ↗</a></strong></div>
 {% set parts = urlParts(l.URL) %}<div class="meta res-url">{% if parts.Tail %}<span class="res-pre">{{ parts.Head }}/…/</span><span class="res-tail"><span>{{ parts.Tail }}</span></span>{% else %}<span class="res-pre">{{ parts.Head }}</span>{% endif %}</div>
 </article>
@@ -59,7 +59,7 @@
 {% endfor %}
 </article>
 {% else %}
-<article class="card reveal">
+<article class="card reveal" data-size="sm">
 <span class="prep-pin pin-corner" tabindex="0" aria-label="{{ t("prep.label", pct(p.Prep)) }}"><span class="prep-dot lv{{ p.Level }}"></span><span class="pin-tip" aria-hidden="true">{{ t("prep.label", pct(p.Prep)) }}</span></span>
 <div class="card-head"><strong><a class="card-link" href="/diary/piece/{{ p.ID }}">{{ p.Composer }} — {{ p.Work }}</a></strong></div>
 <div class="meta movement-row"><span class="badge kind">{{ kindLabel(p.Kind) }}</span>{% if p.Movement %}<span>{{ p.Movement }}</span>{% endif %}{% for c in p.Auditions %}{% if c.ID == Audition.ID and c.RoundName %}<span class="badge">{{ c.RoundName }}</span>{% endif %}{% endfor %}{% for c in p.Auditions %}{% if c.ID == Audition.ID and c.Optional %}<span class="badge">{{ t("link.optional") }}</span>{% endif %}{% endfor %}</div>
@@ -75,7 +75,7 @@
 {% if Mocks %}
 <div class="stack">
 {% for m in Mocks %}
-<article class="card reveal">
+<article class="card reveal" data-size="sm">
 <div class="card-head"><strong><a class="card-link" href="/auditions/{{ Audition.ID }}/mock/{{ m.ID }}">{{ dateIT(m.Date) }}</a></strong>
 <span class="meta">{% if m.RoundName %}{{ m.RoundName }} · {% endif %}{{ t("mock.progress", m.Rated, (m.Items | length) - m.Skipped) }}{% if m.Skipped %} · {{ t("mock.skipped_count", m.Skipped) }}{% endif %}{% if m.Rated %} · {{ t("mock.mean", m.MeanText) }}{% endif %}</span></div>
 </article>

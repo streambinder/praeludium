@@ -1664,6 +1664,20 @@ fn basecoat_builtins_carry_components() {
         header.contains("<nav class=\"tabs\""),
         "desktop nav is the Basecoat tabs component"
     );
+    // Direct links inside a card take the same inset as the
+    // other direct children, so the readiness row and its
+    // progress bar stay inside the card padding.
+    assert!(
+        css.contains(".card > :where(p, form, ul, ol, details, h2, h3, pre, a)"),
+        "direct card links take the card inset"
+    );
+    // The theme toggle sits at the right edge: its Basecoat
+    // tooltip aligns to the end below the button, or the
+    // centred tooltip widens the page past the viewport.
+    assert!(
+        header.contains("data-side=\"bottom\" data-align=\"end\""),
+        "theme tooltip stays inside the viewport"
+    );
     // The pieces filter form is a grid that stacks full width
     // on mobile instead of the broken flex row.
     assert!(
@@ -1679,25 +1693,48 @@ fn basecoat_builtins_carry_components() {
 }
 
 #[test]
-fn mobile_nav_is_a_bottom_tab_bar() {
+fn mobile_nav_is_a_two_row_tabs_bar() {
+    // Basecoat has no bottom tab bar component, so mobile
+    // keeps the builtin tabs in a compact two-row navbar:
+    // brand and theme toggle first, tabs second, no fixed
+    // custom bar and no safe-area padding residue.
     let css = std::fs::read_to_string("static/app.css").unwrap();
     let mobile = &css[css.find("@media (width <= 560px)").unwrap()..];
-    assert!(mobile.contains("position: fixed"), "tab bar fixed");
+    let mobile = &mobile[..mobile.find("@media (prefers-reduced-motion").unwrap()];
+    assert!(mobile.contains("order: 3"), "tabs on the second row");
     assert!(
-        mobile.contains("grid-template-columns: repeat(5, 1fr)"),
-        "five tabs"
+        mobile.contains("flex: 1 1 100%"),
+        "tabs row spans the header"
     );
     assert!(
-        mobile.contains("env(safe-area-inset-bottom)"),
-        "safe area respected"
+        mobile.contains("overflow-x: auto"),
+        "tabs scroll instead of wrapping"
+    );
+    assert!(!mobile.contains("position: fixed"), "no fixed tab bar");
+    assert!(
+        !css.contains("env(safe-area-inset-bottom)"),
+        "no safe-area residue"
     );
     assert!(
-        mobile.contains("backdrop-filter: none"),
-        "header blur must not trap the fixed nav"
+        !css.contains("overflow-x: clip"),
+        "root overflow clip must not mask page overflow"
     );
     let header = std::fs::read_to_string("templates/header.html").unwrap();
     assert!(header.contains("aria-current"), "active tab announced");
-    assert_eq!(header.matches("nav-icon").count(), 5, "one icon per tab");
+    assert!(!header.contains("nav-icon"), "no tab bar icons");
+    // List cards use the small Basecoat card size, so the
+    // vertical gap between text rows stays compact.
+    for template in [
+        "templates/auditions_content.html",
+        "templates/pieces_list.html",
+        "templates/strip_partial.html",
+    ] {
+        let body = std::fs::read_to_string(template).unwrap();
+        assert!(
+            body.contains("data-size=\"sm\""),
+            "small list cards in {template}"
+        );
+    }
 }
 
 #[tokio::test]
@@ -3258,7 +3295,8 @@ async fn catalog_audit_seed_matches_calls() {
         "diary page for piece 21"
     );
     assert_eq!(
-        body.matches("<article class=\"card reveal\">").count(),
+        body.matches("<article class=\"card reveal\" data-size=\"sm\">")
+            .count(),
         5,
         "diary page lists five sessions"
     );
@@ -3306,7 +3344,8 @@ async fn san_carlo_two_choice_clusters() {
         "pool cards have five subcards in total"
     );
     assert_eq!(
-        body.matches("<article class=\"card reveal\">").count(),
+        body.matches("<article class=\"card reveal\" data-size=\"sm\">")
+            .count(),
         10,
         "ten single cards"
     );
@@ -3432,7 +3471,8 @@ async fn santa_cecilia_piatti_cluster() {
         "pool card has four subcards"
     );
     assert_eq!(
-        body.matches("<article class=\"card reveal\">").count(),
+        body.matches("<article class=\"card reveal\" data-size=\"sm\">")
+            .count(),
         16,
         "sixteen single cards"
     );
