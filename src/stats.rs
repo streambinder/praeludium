@@ -575,14 +575,28 @@ impl App {
     pub fn audition_time_rows(&self) -> Result<Vec<StatRow>> {
         let db = self.db.lock().unwrap_or_else(|p| p.into_inner());
         let mut stmt = db.prepare(
-            "SELECT au.name, SUM(s.minutes) FROM sessions s
+            "SELECT t.short_name, i.name, r.name, o.name, SUM(s.minutes)
+			FROM sessions s
 			JOIN piece_audition pa ON pa.piece_id = s.piece_id
 			JOIN auditions au ON au.id = pa.audition_id
+			JOIN theaters t ON t.id = au.theater_id
+			JOIN instruments i ON i.id = au.instrument_id
+			JOIN roles r ON r.id = au.role_id
+			LEFT JOIN roles o ON o.id = au.obligation_role_id
 			WHERE s.minutes > 0 GROUP BY au.id ORDER BY SUM(s.minutes) DESC",
         )?;
         let rows = stmt
             .query_map([], |row| {
-                Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?))
+                let obligation: Option<String> = row.get(3)?;
+                Ok((
+                    crate::db::derived_audition_name(
+                        &row.get::<_, String>(0)?,
+                        &row.get::<_, String>(1)?,
+                        &row.get::<_, String>(2)?,
+                        obligation.as_deref(),
+                    ),
+                    row.get::<_, i64>(4)?,
+                ))
             })?
             .collect::<Result<Vec<_>>>()?;
         let max_min = rows.iter().map(|r| r.1).max().unwrap_or(0);
@@ -612,13 +626,17 @@ impl App {
         // window or was played in a mock audition in the window.
         let db = self.db.lock().unwrap_or_else(|p| p.into_inner());
         let mut stmt = db.prepare(
-            "SELECT au.name,
+            "SELECT t.short_name, i.name, r.name, o.name,
 			COUNT(DISTINCT p.id),
 			COUNT(DISTINCT CASE WHEN s.id IS NOT NULL OR EXISTS (
 				SELECT 1 FROM mock_items mi JOIN mocks m ON m.id = mi.mock_id
 				WHERE mi.piece_id = p.id AND m.audition_id = au.id
 				AND mi.confidence > 0 AND m.date >= ?) THEN p.id END)
 			FROM auditions au
+			JOIN theaters t ON t.id = au.theater_id
+			JOIN instruments i ON i.id = au.instrument_id
+			JOIN roles r ON r.id = au.role_id
+			LEFT JOIN roles o ON o.id = au.obligation_role_id
 			JOIN piece_audition pa ON pa.audition_id = au.id
 			JOIN pieces p ON p.id = pa.piece_id
 			LEFT JOIN sessions s ON s.piece_id = p.id AND s.minutes > 0 AND s.date >= ?
@@ -627,10 +645,16 @@ impl App {
         )?;
         let rows = stmt
             .query_map(params![since, since, today_s], |row| {
+                let obligation: Option<String> = row.get(3)?;
                 Ok((
-                    row.get::<_, String>(0)?,
-                    row.get::<_, i64>(1)?,
-                    row.get::<_, i64>(2)?,
+                    crate::db::derived_audition_name(
+                        &row.get::<_, String>(0)?,
+                        &row.get::<_, String>(1)?,
+                        &row.get::<_, String>(2)?,
+                        obligation.as_deref(),
+                    ),
+                    row.get::<_, i64>(4)?,
+                    row.get::<_, i64>(5)?,
                 ))
             })?
             .collect::<Result<Vec<_>>>()?;
@@ -1001,8 +1025,14 @@ mod tests {
             (104, "A4", -30),
         ] {
             db.execute(
-                "INSERT INTO auditions (id, name, audition_date) VALUES (?, ?, ?)",
-                params![id, name, rel_day(offset)],
+                "INSERT INTO theaters (id, name, short_name, city) VALUES (?, ?, ?, '')",
+                params![id, name, name],
+            )
+            .unwrap();
+            db.execute(
+                "INSERT INTO auditions (id, theater_id, instrument_id, role_id, audition_date)
+                VALUES (?, ?, 3, 4, ?)",
+                params![id, id, rel_day(offset)],
             )
             .unwrap();
         }
@@ -1066,24 +1096,32 @@ mod tests {
         assert_eq!(days[1].minutes, 129);
         let rows = app.audition_time_rows().unwrap();
         assert_eq!(rows.len(), 4);
-        assert_eq!(rows[0].name, "A1");
+        assert_eq!(rows[0].name, "A1: Cello (Fila)");
         assert_eq!(rows[0].pct, 100);
         assert_eq!(rows[0].val, "3:09h");
-        let a2 = rows.iter().find(|r| r.name == "A2").unwrap();
+        let a2 = rows.iter().find(|r| r.name == "A2: Cello (Fila)").unwrap();
         assert_eq!(a2.pct, 13);
         let coverage = app.coverage_rows().unwrap();
         let ours: Vec<_> = coverage
             .iter()
-            .filter(|r| ["A1", "A2", "A3", "A4"].contains(&r.name.as_str()))
+            .filter(|r| {
+                [
+                    "A1: Cello (Fila)",
+                    "A2: Cello (Fila)",
+                    "A3: Cello (Fila)",
+                    "A4: Cello (Fila)",
+                ]
+                .contains(&r.name.as_str())
+            })
             .collect();
         assert_eq!(ours.len(), 3);
-        let a1 = ours.iter().find(|r| r.name == "A1").unwrap();
+        let a1 = ours.iter().find(|r| r.name == "A1: Cello (Fila)").unwrap();
         assert_eq!(a1.val, "2/3 · 66%");
-        let a2 = ours.iter().find(|r| r.name == "A2").unwrap();
+        let a2 = ours.iter().find(|r| r.name == "A2: Cello (Fila)").unwrap();
         // The unrated mock item belongs to A1: it touches
         // nothing for A2, and no A2 piece has recent study time.
         assert_eq!(a2.val, "0/2 · 0%");
-        let a3 = ours.iter().find(|r| r.name == "A3").unwrap();
+        let a3 = ours.iter().find(|r| r.name == "A3: Cello (Fila)").unwrap();
         assert_eq!(a3.val, "1/1 · 100%");
         let stats = app.diary_stats("en").unwrap();
         assert!(stats.has_dist);
@@ -1096,7 +1134,15 @@ mod tests {
         let ours: Vec<_> = stats
             .coverage
             .iter()
-            .filter(|r| ["A1", "A2", "A3", "A4"].contains(&r.name.as_str()))
+            .filter(|r| {
+                [
+                    "A1: Cello (Fila)",
+                    "A2: Cello (Fila)",
+                    "A3: Cello (Fila)",
+                    "A4: Cello (Fila)",
+                ]
+                .contains(&r.name.as_str())
+            })
             .collect();
         assert_eq!(ours.len(), 3);
     }

@@ -48,10 +48,32 @@ pub const SEEDED_USER_ID: i64 = 1;
 pub struct Audition {
     #[serde(rename = "ID")]
     pub id: i64,
+    /// Display name derived from the theater short name, the
+    /// instrument, and the role, with the obligation role when
+    /// the audition carries one. Never persisted.
     #[serde(rename = "Name")]
     pub name: String,
+    /// Canonical theater name, from the theaters table.
+    #[serde(rename = "TheaterName")]
+    pub theater_name: String,
+    /// Theater city, from the theaters table.
+    #[serde(rename = "City")]
+    pub city: String,
+    /// Instrument name, from the instruments table.
+    #[serde(rename = "Instrument")]
+    pub instrument: String,
+    /// Role name, from the roles table.
+    #[serde(rename = "Role")]
+    pub role: String,
+    /// Obligation role name; empty when the audition carries
+    /// no obligation.
+    #[serde(rename = "ObligationRole")]
+    pub obligation_role: String,
     #[serde(rename = "Date")]
     pub date: String, // YYYY-MM-DD
+    /// Priority weight of the current user, from their
+    /// enrollment. Zero when the user is not enrolled: the
+    /// audition then carries no priority for them.
     #[serde(rename = "Weight")]
     pub weight: i64,
     /// True when the audition date is before today.
@@ -91,6 +113,23 @@ pub struct Audition {
     /// Mean preparation score 0..1 of its pieces, stamped on demand.
     #[serde(rename = "Prep")]
     pub prep: f64,
+}
+
+/// The display name of an audition, derived from its taxonomy:
+/// theater short name, instrument, and role, with the obligation
+/// role when the audition carries one.
+pub fn derived_audition_name(
+    theater_short_name: &str,
+    instrument: &str,
+    role: &str,
+    obligation_role: Option<&str>,
+) -> String {
+    match obligation_role {
+        Some(obligation) => {
+            format!("{theater_short_name}: {instrument} ({role}, obbligo {obligation})")
+        }
+        None => format!("{theater_short_name}: {instrument} ({role})"),
+    }
 }
 
 /// Piece kinds.
@@ -279,14 +318,33 @@ pub fn ensure_test_user(db: &Connection) -> Result<()> {
 /// left untouched.
 fn migrate(db: &Connection) -> Result<()> {
     let stmts = [
+        "CREATE TABLE IF NOT EXISTS theaters(
+			id INTEGER PRIMARY KEY,
+			name TEXT NOT NULL UNIQUE,
+			short_name TEXT NOT NULL UNIQUE,
+			city TEXT NOT NULL
+		)",
+        "CREATE TABLE IF NOT EXISTS instruments(
+			id INTEGER PRIMARY KEY,
+			name TEXT NOT NULL UNIQUE
+		)",
+        "CREATE TABLE IF NOT EXISTS roles(
+			id INTEGER PRIMARY KEY,
+			name TEXT NOT NULL UNIQUE
+		)",
         "CREATE TABLE IF NOT EXISTS auditions(
 			id INTEGER PRIMARY KEY,
-			name TEXT NOT NULL,
-			city TEXT NOT NULL DEFAULT '',
+			theater_id INTEGER NOT NULL REFERENCES theaters(id),
+			instrument_id INTEGER NOT NULL REFERENCES instruments(id),
+			role_id INTEGER NOT NULL REFERENCES roles(id),
+			obligation_role_id INTEGER REFERENCES roles(id),
 			audition_date TEXT NOT NULL,
-			weight INTEGER NOT NULL DEFAULT 1,
-			created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+			created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+			CHECK (obligation_role_id IS NULL OR obligation_role_id <> role_id)
 		)",
+        "CREATE UNIQUE INDEX IF NOT EXISTS idx_auditions_taxonomy_date
+			ON auditions(theater_id, instrument_id, role_id,
+			COALESCE(obligation_role_id, 0), audition_date)",
         "CREATE TABLE IF NOT EXISTS pieces(
 			id INTEGER PRIMARY KEY,
 			composer TEXT NOT NULL,
@@ -399,6 +457,7 @@ fn migrate(db: &Connection) -> Result<()> {
         "CREATE TABLE IF NOT EXISTS enrollments(
 			user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
 			audition_id INTEGER NOT NULL REFERENCES auditions(id) ON DELETE CASCADE,
+			weight INTEGER NOT NULL DEFAULT 3,
 			PRIMARY KEY(user_id, audition_id)
 		)",
     ];
@@ -445,14 +504,28 @@ pub fn days_between(a: &str, b: &str) -> Result<i64> {
     Ok((tb - ta).num_days())
 }
 
-fn scan_audition(row: &rusqlite::Row) -> Result<Audition> {
+/// Scan one audition row. Every audition read selects, in this
+/// order: id, theater short name, instrument, role, obligation
+/// role, canonical theater name, city, date, the current user
+/// weight, past flag, enrolled flag. The display name derives
+/// from the taxonomy columns.
+pub fn scan_audition(row: &rusqlite::Row) -> Result<Audition> {
+    let short_name: String = row.get(1)?;
+    let instrument: String = row.get(2)?;
+    let role: String = row.get(3)?;
+    let obligation_role: Option<String> = row.get(4)?;
     Ok(Audition {
         id: row.get(0)?,
-        name: row.get(1)?,
-        date: row.get(2)?,
-        weight: row.get(3)?,
-        past: row.get::<_, i64>(4)? != 0,
-        enrolled: row.get::<_, i64>(5)? != 0,
+        name: derived_audition_name(&short_name, &instrument, &role, obligation_role.as_deref()),
+        theater_name: row.get(5)?,
+        city: row.get(6)?,
+        instrument,
+        role,
+        obligation_role: obligation_role.unwrap_or_default(),
+        date: row.get(7)?,
+        weight: row.get(8)?,
+        past: row.get::<_, i64>(9)? != 0,
+        enrolled: row.get::<_, i64>(10)? != 0,
         ..Default::default()
     })
 }
@@ -463,9 +536,16 @@ impl App {
     }
 
     pub fn list_auditions(&self, today: &str) -> Result<Vec<Audition>> {
-        let q = "SELECT id, name, audition_date, weight, audition_date < ?2,
-			EXISTS(SELECT 1 FROM enrollments e WHERE e.user_id=?1 AND e.audition_id=auditions.id) FROM auditions
-			ORDER BY audition_date < ?2, audition_date";
+        let q = "SELECT a.id, t.short_name, i.name, r.name, o.name,
+			t.name, t.city, a.audition_date, COALESCE(e.weight, 0),
+			a.audition_date < ?2, e.user_id IS NOT NULL
+			FROM auditions a
+			JOIN theaters t ON t.id = a.theater_id
+			JOIN instruments i ON i.id = a.instrument_id
+			JOIN roles r ON r.id = a.role_id
+			LEFT JOIN roles o ON o.id = a.obligation_role_id
+			LEFT JOIN enrollments e ON e.user_id = ?1 AND e.audition_id = a.id
+			ORDER BY a.audition_date < ?2, a.audition_date";
         let db = self.conn();
         let mut stmt = db.prepare(q)?;
         let rows = stmt
@@ -477,29 +557,29 @@ impl App {
     pub fn piece_auditions(&self, piece_id: i64, today: &str) -> Result<Vec<Audition>> {
         let db = self.conn();
         let mut stmt = db.prepare(
-            "SELECT c.id, c.name, c.audition_date, c.weight, c.audition_date < ?3, pc.note,
-			pc.round_id, COALESCE(rd.name, ''), pc.optional,
-			EXISTS(SELECT 1 FROM enrollments e WHERE e.user_id=?2 AND e.audition_id=c.id), pc.cluster
-			FROM auditions c JOIN piece_audition pc ON pc.audition_id=c.id
+            "SELECT a.id, t.short_name, i.name, r.name, o.name,
+			t.name, t.city, a.audition_date, COALESCE(e.weight, 0),
+			a.audition_date < ?3, e.user_id IS NOT NULL,
+			pc.note, pc.round_id, COALESCE(rd.name, ''), pc.optional, pc.cluster
+			FROM auditions a
+			JOIN theaters t ON t.id = a.theater_id
+			JOIN instruments i ON i.id = a.instrument_id
+			JOIN roles r ON r.id = a.role_id
+			LEFT JOIN roles o ON o.id = a.obligation_role_id
+			LEFT JOIN enrollments e ON e.user_id = ?2 AND e.audition_id = a.id
+			JOIN piece_audition pc ON pc.audition_id = a.id
 			LEFT JOIN audition_rounds rd ON rd.id = pc.round_id
-			WHERE pc.piece_id=?1 ORDER BY c.audition_date",
+			WHERE pc.piece_id = ?1 ORDER BY a.audition_date",
         )?;
         let mut rows = stmt
             .query_map(params![piece_id, self.current_user_id, today], |row| {
-                Ok(Audition {
-                    id: row.get(0)?,
-                    name: row.get(1)?,
-                    date: row.get(2)?,
-                    weight: row.get(3)?,
-                    past: row.get::<_, i64>(4)? != 0,
-                    note: row.get(5)?,
-                    round_id: row.get(6)?,
-                    round_name: row.get(7)?,
-                    optional: row.get::<_, i64>(8)? != 0,
-                    enrolled: row.get::<_, i64>(9)? != 0,
-                    cluster: row.get(10)?,
-                    ..Default::default()
-                })
+                let mut audition = scan_audition(row)?;
+                audition.note = row.get(11)?;
+                audition.round_id = row.get(12)?;
+                audition.round_name = row.get(13)?;
+                audition.optional = row.get::<_, i64>(14)? != 0;
+                audition.cluster = row.get(15)?;
+                Ok(audition)
             })?
             .collect::<Result<Vec<_>>>()?;
         drop(stmt);
@@ -692,9 +772,17 @@ impl App {
         if !query.is_empty() {
             let like = format!("%{}%", query.to_lowercase());
             where_clause += " AND (LOWER(p.composer) LIKE ? OR LOWER(p.work) LIKE ? OR LOWER(p.movement) LIKE ? OR LOWER(p.kind) LIKE ?
-				OR EXISTS (SELECT 1 FROM piece_audition pcq JOIN auditions cq ON cq.id = pcq.audition_id
-					WHERE pcq.piece_id = p.id AND (LOWER(cq.name) LIKE ? OR LOWER(pcq.note) LIKE ?)))";
-            for _ in 0..6 {
+				OR EXISTS (SELECT 1 FROM piece_audition pcq
+					JOIN auditions cq ON cq.id = pcq.audition_id
+					JOIN theaters tq ON tq.id = cq.theater_id
+					JOIN instruments iq ON iq.id = cq.instrument_id
+					JOIN roles rq ON rq.id = cq.role_id
+					LEFT JOIN roles oq ON oq.id = cq.obligation_role_id
+					WHERE pcq.piece_id = p.id AND (LOWER(tq.short_name) LIKE ?
+					OR LOWER(tq.name) LIKE ? OR LOWER(tq.city) LIKE ?
+					OR LOWER(iq.name) LIKE ? OR LOWER(rq.name) LIKE ?
+					OR LOWER(COALESCE(oq.name, '')) LIKE ? OR LOWER(pcq.note) LIKE ?)))";
+            for _ in 0..11 {
                 args.push(rusqlite::types::Value::Text(like.clone()));
             }
         }
@@ -929,6 +1017,9 @@ mod tests {
         let app = test_app();
         let db = app.conn();
         for table in [
+            "theaters",
+            "instruments",
+            "roles",
             "auditions",
             "pieces",
             "piece_audition",
@@ -953,6 +1044,15 @@ mod tests {
         assert!(!cols.contains("archived_at"));
         let cols = table_columns(&db, "auditions").unwrap();
         assert!(!cols.contains("archived_at"));
+        assert!(cols.contains("theater_id"));
+        assert!(cols.contains("instrument_id"));
+        assert!(cols.contains("role_id"));
+        assert!(cols.contains("obligation_role_id"));
+        assert!(!cols.contains("name"));
+        assert!(!cols.contains("city"));
+        assert!(!cols.contains("weight"));
+        let cols = table_columns(&db, "enrollments").unwrap();
+        assert!(cols.contains("weight"));
         let cols = table_columns(&db, "piece_audition").unwrap();
         assert!(cols.contains("excerpt"));
         assert!(cols.contains("note"));
@@ -979,7 +1079,8 @@ mod tests {
         let pid = {
             let db = app.conn();
             db.execute(
-                "INSERT INTO auditions(name, audition_date, weight) VALUES('Roma', '2026-12-06', 4)",
+                "INSERT INTO auditions(theater_id, instrument_id, role_id, audition_date)
+                VALUES(1, 3, 4, '2026-12-06')",
                 [],
             )
             .unwrap();
@@ -1014,14 +1115,16 @@ mod tests {
             let _ = std::fs::remove_file(format!("{}-shm", path.display()));
         };
         cleanup(&path);
-        {
+        let inserted_id = {
             let db = open_db(&path).unwrap();
             db.execute(
-                "INSERT INTO auditions(name, audition_date, weight) VALUES('Venezia', '2027-02-15', 3)",
+                "INSERT INTO auditions(theater_id, instrument_id, role_id, audition_date)
+                VALUES(5, 3, 4, '2027-02-16')",
                 [],
             )
             .unwrap();
-        }
+            db.last_insert_rowid()
+        };
         // Reopening runs migrate again: no enrollment may appear.
         let app = App {
             db: Mutex::new(open_db(&path).unwrap()),
@@ -1031,14 +1134,16 @@ mod tests {
         let auditions = app.list_auditions("2026-10-20").unwrap();
         let venezia = auditions
             .iter()
-            .find(|a| a.name == "Venezia")
+            .find(|a| a.id == inserted_id)
             .expect("the inserted audition lists");
+        assert_eq!(venezia.name, "La Fenice: Cello (Fila)");
         assert!(!venezia.enrolled);
+        assert_eq!(venezia.weight, 0);
         // 5.6: a seeded audition starts unenrolled too, and the
         // reopen adds no enrollment for it either.
         let cecilia = auditions
             .iter()
-            .find(|a| a.name == "Santa Cecilia")
+            .find(|a| a.name == "Santa Cecilia: Cello (Fila)")
             .expect("the seeded audition lists");
         assert!(!cecilia.enrolled);
         let db = app.conn();
@@ -1052,12 +1157,86 @@ mod tests {
     }
 
     #[test]
+    fn taxonomy_derives_names_and_weight_is_per_user() {
+        let app = test_app();
+        let auditions = app.list_auditions("2026-01-01").unwrap();
+        let names: Vec<&str> = auditions.iter().map(|a| a.name.as_str()).collect();
+        assert_eq!(
+            names,
+            vec![
+                "Cagliari: Cello (Secondo, obbligo Fila)",
+                "Cagliari: Cello (Fila, obbligo Secondo)",
+                "Opera di Roma: Cello (Secondo)",
+                "San Carlo: Cello (Fila)",
+                "Santa Cecilia: Cello (Fila)",
+                "La Fenice: Cello (Fila)",
+            ]
+        );
+        let cecilia = auditions.iter().find(|a| a.id == 1).unwrap();
+        assert_eq!(cecilia.theater_name, "Accademia Nazionale di Santa Cecilia");
+        assert_eq!(cecilia.city, "Roma");
+        assert_eq!(cecilia.instrument, "Cello");
+        assert_eq!(cecilia.role, "Fila");
+        assert_eq!(cecilia.obligation_role, "");
+        assert!(auditions.iter().all(|a| !a.enrolled && a.weight == 0));
+        // Enrollment carries the default weight 3 for this user.
+        {
+            let db = app.conn();
+            ensure_test_user(&db).unwrap();
+            db.execute(
+                "INSERT INTO enrollments(user_id, audition_id) VALUES(?, 1)",
+                params![SEEDED_USER_ID],
+            )
+            .unwrap();
+            // The taxonomy and date identify an audition: the
+            // same combination on the same date is refused, with
+            // and without an obligation.
+            assert!(
+                db.execute(
+                    "INSERT INTO auditions(theater_id, instrument_id, role_id, audition_date)
+                    VALUES(1, 3, 4, '2027-01-08')",
+                    [],
+                )
+                .is_err()
+            );
+            assert!(
+                db.execute(
+                    "INSERT INTO auditions(theater_id, instrument_id, role_id,
+                    obligation_role_id, audition_date) VALUES(4, 3, 3, 4, '2026-11-16')",
+                    [],
+                )
+                .is_err()
+            );
+            // An obligation never names the role itself.
+            assert!(
+                db.execute(
+                    "INSERT INTO auditions(theater_id, instrument_id, role_id,
+                    obligation_role_id, audition_date) VALUES(1, 3, 4, 4, '2027-03-01')",
+                    [],
+                )
+                .is_err()
+            );
+        }
+        let auditions = app.list_auditions("2026-01-01").unwrap();
+        let cecilia = auditions.iter().find(|a| a.id == 1).unwrap();
+        assert!(cecilia.enrolled);
+        assert_eq!(cecilia.weight, 3);
+        assert!(
+            auditions
+                .iter()
+                .filter(|a| a.id != 1)
+                .all(|a| !a.enrolled && a.weight == 0)
+        );
+    }
+
+    #[test]
     fn segments_round_trip_links_and_delete_guard() {
         let app = test_app();
         let (aid, pid) = {
             let db = app.conn();
             db.execute(
-                "INSERT INTO auditions(name, audition_date, weight) VALUES('Roma', '2026-12-06', 4)",
+                "INSERT INTO auditions(theater_id, instrument_id, role_id, audition_date)
+                VALUES(1, 3, 4, '2026-12-06')",
                 [],
             )
             .unwrap();
@@ -1126,7 +1305,8 @@ mod tests {
         let (_aid, pid) = {
             let db = app.conn();
             db.execute(
-                "INSERT INTO auditions(name, audition_date, weight) VALUES('Roma', '2026-12-06', 4)",
+                "INSERT INTO auditions(theater_id, instrument_id, role_id, audition_date)
+                VALUES(1, 3, 4, '2026-12-06')",
                 [],
             )
             .unwrap();
@@ -1154,7 +1334,7 @@ mod tests {
         assert_eq!(mine[0].auditions.len(), 1);
         assert_eq!(app.list_pieces(0, "", "zzz").unwrap().len(), 0);
         let piece = app.get_piece(pid).unwrap();
-        assert_eq!(piece.auditions[0].name, "Roma");
+        assert_eq!(piece.auditions[0].name, "Santa Cecilia: Cello (Fila)");
     }
 
     #[test]

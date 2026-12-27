@@ -1,7 +1,8 @@
 <div class="page-head">
 <span class="overline">{{ t("nav.auditions") }}</span>
 <h1><span class="prep-pin pin-title" tabindex="0" aria-label="{{ t("prep.label", pct(Audition.Prep)) }}"><span class="prep-dot lv{{ Audition.Level }}"></span><span class="pin-tip" aria-hidden="true">{{ t("prep.label", pct(Audition.Prep)) }}</span></span>{{ Audition.Name }}{% if Past %} <span class="badge muted">{{ t("auditions.past_badge") }}</span>{% endif %}{% if Audition.Enrolled and not Past %} <span class="badge done">{{ t("auditions.enrolled_badge") }}</span>{% endif %}</h1>
-<p class="meta">{{ t("audition.date_label", dateIT(Audition.Date)) }} · {{ t("audition.priority_label", Audition.Weight) }} · {{ tp("pieces.linked", PieceCount) }} · {{ tp("resources.count", Links | length) }}</p>
+<p class="meta">{{ Audition.TheaterName }}{% if Audition.City %} · {{ Audition.City }}{% endif %}</p>
+<p class="meta">{{ t("audition.date_label", dateIT(Audition.Date)) }}{% if Audition.Enrolled %} · {{ t("audition.priority_label", Audition.Weight) }}{% endif %} · {{ tp("pieces.linked", PieceCount) }} · {{ tp("resources.count", Links | length) }}</p>
 <div class="row btns">
 {% if not Past %}{% if Audition.Enrolled %}<form method="post" action="/auditions/{{ Audition.ID }}/enrollment" class="inline" hx-post="/auditions/{{ Audition.ID }}/enrollment" hx-target="#main" hx-swap="innerMorph"><div class="form-error" aria-live="polite"></div><button class="btn" data-variant="secondary" type="submit">{{ t("auditions.unenroll") }}</button></form>{% else %}<form method="post" action="/auditions/{{ Audition.ID }}/enrollment" class="inline" hx-post="/auditions/{{ Audition.ID }}/enrollment" hx-target="#main" hx-swap="innerMorph"><div class="form-error" aria-live="polite"></div><button class="btn" type="submit">{{ t("auditions.enroll") }}</button></form>{% endif %}{% endif %}
 </div>

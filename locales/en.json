@@ -8,7 +8,7 @@
   "auditions.intro_a": "Priorities (1-5) enter the daily plan formula. Auditions with a past date leave the plan on their own and are marked ",
   "auditions.intro_b": "they remain for history only. Tap an audition to open its detail.",
   "auditions.overline": "Goals",
-  "auditions.drag_hint": "Drag the handle to reorder: the first audition carries the highest priority, the last the lowest.",
+  "auditions.drag_hint": "Drag the handle to reorder your enrolled auditions: the first carries the highest priority, the last the lowest.",
   "auditions.drag_handle": "Reorder %s",
   "auditions.past_title": "Past auditions",
   "auditions.none_upcoming": "No upcoming auditions.",

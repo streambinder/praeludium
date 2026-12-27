@@ -22,31 +22,53 @@ fn test_router() -> axum::Router {
     test_app().0
 }
 
-/// Insert an audition directly and enroll the user in it.
-/// Returns the auto-assigned id.
+/// Insert a theater named after the audition label and return
+/// its id. The derived audition name reads "{name}: Cello
+/// (Fila)", so body assertions on the label keep working.
+fn seed_theater(db: &rusqlite::Connection, name: &str) -> i64 {
+    db.execute(
+        "INSERT OR IGNORE INTO theaters(name, short_name, city) VALUES(?, ?, '')",
+        rusqlite::params![name, name],
+    )
+    .unwrap();
+    db.query_row(
+        "SELECT id FROM theaters WHERE short_name = ?",
+        rusqlite::params![name],
+        |row| row.get(0),
+    )
+    .unwrap()
+}
+
+/// Insert an audition directly and enroll the user in it with
+/// the given priority weight. Returns the auto-assigned id.
 fn seed_audition(app: &App, name: &str, date: &str, weight: i64) -> i64 {
     let db = app.db.lock().unwrap();
+    let theater_id = seed_theater(&db, name);
     db.execute(
-        "INSERT INTO auditions(name, audition_date, weight) VALUES(?,?,?)",
-        rusqlite::params![name, date, weight],
+        "INSERT INTO auditions(theater_id, instrument_id, role_id, audition_date)
+        VALUES(?, 3, 4, ?)",
+        rusqlite::params![theater_id, date],
     )
     .unwrap();
     let id = db.last_insert_rowid();
     praeludium::db::ensure_test_user(&db).unwrap();
     db.execute(
-        "INSERT INTO enrollments(user_id, audition_id) VALUES(1, ?)",
-        rusqlite::params![id],
+        "INSERT INTO enrollments(user_id, audition_id, weight) VALUES(1, ?, ?)",
+        rusqlite::params![id, weight],
     )
     .unwrap();
     id
 }
 
-/// Insert an audition directly without enrolling.
-fn seed_open_audition(app: &App, name: &str, date: &str, weight: i64) -> i64 {
+/// Insert an audition directly without enrolling. An unenrolled
+/// audition carries no priority weight for the user.
+fn seed_open_audition(app: &App, name: &str, date: &str, _weight: i64) -> i64 {
     let db = app.db.lock().unwrap();
+    let theater_id = seed_theater(&db, name);
     db.execute(
-        "INSERT INTO auditions(name, audition_date, weight) VALUES(?,?,?)",
-        rusqlite::params![name, date, weight],
+        "INSERT INTO auditions(theater_id, instrument_id, role_id, audition_date)
+        VALUES(?, 3, 4, ?)",
+        rusqlite::params![theater_id, date],
     )
     .unwrap();
     db.last_insert_rowid()
@@ -2933,7 +2955,8 @@ async fn enrollment_toggle_ensures_user_on_fresh_database() {
     let audition_id = {
         let db = app.db.lock().unwrap();
         db.execute(
-            "INSERT INTO auditions(name, audition_date, weight) VALUES('Fresh', '2027-03-01', 3)",
+            "INSERT INTO auditions(theater_id, instrument_id, role_id, audition_date)
+            VALUES(1, 3, 4, '2027-03-01')",
             [],
         )
         .unwrap();
@@ -3963,9 +3986,9 @@ async fn auditions_split_past_and_reorder_updates_weights() {
             db.execute(&format!("DELETE FROM {table}"), []).unwrap();
         }
     }
-    let past = seed_open_audition(&app, "Past Cup", &days_ago(5), 2);
+    let past = seed_audition(&app, "Past Cup", &days_ago(5), 2);
     let a = seed_audition(&app, "Alpha Cup", &days_ahead(30), 3);
-    let b = seed_open_audition(&app, "Beta Cup", &days_ahead(40), 5);
+    let b = seed_audition(&app, "Beta Cup", &days_ahead(40), 5);
     let c = seed_audition(&app, "Gamma Cup", &days_ahead(50), 4);
     // Upcoming reads in priority order; past sits in its
     // own section below.
@@ -4000,9 +4023,11 @@ async fn auditions_split_past_and_reorder_updates_weights() {
     );
     let weight = |id: i64| -> i64 {
         let db = app.db.lock().unwrap();
-        db.query_row("SELECT weight FROM auditions WHERE id=?", [id], |row| {
-            row.get(0)
-        })
+        db.query_row(
+            "SELECT weight FROM enrollments WHERE user_id=1 AND audition_id=?",
+            [id],
+            |row| row.get(0),
+        )
         .unwrap()
     };
     assert_eq!(weight(a), 5, "first place is priority 5");

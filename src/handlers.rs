@@ -287,21 +287,18 @@ impl App {
         };
         let db = self.db.lock().unwrap_or_else(|p| p.into_inner());
         db.query_row(
-            "SELECT id, name, audition_date, weight, audition_date < ?3,
-			EXISTS(SELECT 1 FROM enrollments e WHERE e.user_id=?2 AND e.audition_id=auditions.id)
-			FROM auditions WHERE id=?1",
+            "SELECT a.id, t.short_name, i.name, r.name, o.name,
+			t.name, t.city, a.audition_date, COALESCE(e.weight, 0),
+			a.audition_date < ?3, e.user_id IS NOT NULL
+			FROM auditions a
+			JOIN theaters t ON t.id = a.theater_id
+			JOIN instruments i ON i.id = a.instrument_id
+			JOIN roles r ON r.id = a.role_id
+			LEFT JOIN roles o ON o.id = a.obligation_role_id
+			LEFT JOIN enrollments e ON e.user_id = ?2 AND e.audition_id = a.id
+			WHERE a.id = ?1",
             params![id, self.current_user_id, today],
-            |row| {
-                Ok(Audition {
-                    id: row.get(0)?,
-                    name: row.get(1)?,
-                    date: row.get(2)?,
-                    weight: row.get(3)?,
-                    past: row.get::<_, i64>(4)? != 0,
-                    enrolled: row.get::<_, i64>(5)? != 0,
-                    ..Default::default()
-                })
-            },
+            crate::db::scan_audition,
         )
         .map_err(|_| not_found())
     }
@@ -2201,13 +2198,14 @@ fn priority_weight(position: usize, _total: usize) -> i64 {
 }
 
 /// Persist one upcoming order: derive each weight from
-/// its position and store it in the existing weight
-/// column. Past and unknown ids are ignored.
+/// its position and store it in the current user enrollment.
+/// Only enrolled upcoming auditions carry a priority. Past,
+/// unenrolled, and unknown ids are ignored.
 fn apply_audition_order(app: &App, order: &[i64], today: &str) -> DbResult<()> {
     let upcoming: Vec<i64> = app
         .list_auditions(today)?
         .into_iter()
-        .filter(|c| !c.past)
+        .filter(|c| !c.past && c.enrolled)
         .map(|c| c.id)
         .collect();
     let mut ordered: Vec<i64> = Vec::new();
@@ -2225,8 +2223,8 @@ fn apply_audition_order(app: &App, order: &[i64], today: &str) -> DbResult<()> {
     let db = app.db.lock().unwrap_or_else(|p| p.into_inner());
     for (position, id) in ordered.iter().enumerate() {
         db.execute(
-            "UPDATE auditions SET weight=? WHERE id=?",
-            params![priority_weight(position, total), id],
+            "UPDATE enrollments SET weight=? WHERE user_id=? AND audition_id=?",
+            params![priority_weight(position, total), app.current_user_id, id],
         )?;
     }
     Ok(())
@@ -2978,13 +2976,18 @@ pub async fn handle_diary_day(
     data.mocks = {
         let db = app.db.lock().unwrap_or_else(|p| p.into_inner());
         let prepared = db.prepare(
-            "SELECT m.audition_id, m.id, au.name, COALESCE(rd.name, ''),
+            "SELECT m.audition_id, m.id, t.short_name, i.name, r.name, o.name,
+			COALESCE(rd.name, ''),
 			COUNT(CASE WHEN mi.confidence > 0 THEN 1 END),
 			COUNT(CASE WHEN mi.note <> 'skipped' THEN 1 END),
 			COUNT(CASE WHEN mi.note = 'skipped' THEN 1 END),
 			COALESCE(SUM(CASE WHEN mi.confidence > 0 THEN mi.confidence END), 0)
 			FROM mocks m
 			JOIN auditions au ON au.id = m.audition_id
+			JOIN theaters t ON t.id = au.theater_id
+			JOIN instruments i ON i.id = au.instrument_id
+			JOIN roles r ON r.id = au.role_id
+			LEFT JOIN roles o ON o.id = au.obligation_role_id
 			LEFT JOIN audition_rounds rd ON rd.id = m.round_id
 			JOIN mock_items mi ON mi.mock_id = m.id
 			WHERE m.date = ?
@@ -2994,16 +2997,22 @@ pub async fn handle_diary_day(
         match prepared {
             Ok(mut stmt) => match stmt
                 .query_map(params![date], |row| {
-                    let rated: i64 = row.get(4)?;
-                    let conf: i64 = row.get(7)?;
+                    let rated: i64 = row.get(7)?;
+                    let conf: i64 = row.get(10)?;
+                    let obligation: Option<String> = row.get(5)?;
                     Ok(DayMock {
                         audition_id: row.get(0)?,
                         mock_id: row.get(1)?,
-                        audition_name: row.get(2)?,
-                        round_name: row.get(3)?,
+                        audition_name: crate::db::derived_audition_name(
+                            &row.get::<_, String>(2)?,
+                            &row.get::<_, String>(3)?,
+                            &row.get::<_, String>(4)?,
+                            obligation.as_deref(),
+                        ),
+                        round_name: row.get(6)?,
                         rated,
-                        total: row.get(5)?,
-                        skipped: row.get(6)?,
+                        total: row.get(8)?,
+                        skipped: row.get(9)?,
                         mean: crate::i18n::decimal(&lang, conf as f64 / rated as f64),
                     })
                 })
@@ -4688,16 +4697,31 @@ mod tests {
     fn seed_audition(app: &App, date: &str, weight: i64) -> i64 {
         let db = app.db.lock().unwrap();
         db.execute(
-            "INSERT INTO auditions (name, audition_date, weight) VALUES ('Aud', ?, ?)",
-            params![date, weight],
+            "INSERT OR IGNORE INTO theaters (name, short_name, city)
+            VALUES ('Aud', 'Aud', '')",
+            [],
+        )
+        .unwrap();
+        let theater_id: i64 = db
+            .query_row(
+                "SELECT id FROM theaters WHERE short_name = 'Aud'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        db.execute(
+            "INSERT INTO auditions (theater_id, instrument_id, role_id, audition_date)
+            VALUES (?, 3, 4, ?)",
+            params![theater_id, date],
         )
         .unwrap();
         let id = db.last_insert_rowid();
-        // The seed models an audition the user is enrolled in.
+        // The seed models an audition the user is enrolled in,
+        // with the given priority weight.
         crate::db::ensure_test_user(&db).unwrap();
         db.execute(
-            "INSERT INTO enrollments (user_id, audition_id) VALUES (?, ?)",
-            params![crate::db::SEEDED_USER_ID, id],
+            "INSERT INTO enrollments (user_id, audition_id, weight) VALUES (?, ?, ?)",
+            params![crate::db::SEEDED_USER_ID, id, weight],
         )
         .unwrap();
         id

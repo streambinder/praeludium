@@ -1,4 +1,5 @@
-//! Repository seed: auditions, pieces, and segments as canonical
+//! Repository seed: theaters, instruments, roles, auditions,
+//! pieces, and segments as canonical
 //! data, applied to the database at application start.
 //!
 //! The seed data lives in `crate::seed_data` as plain Rust data
@@ -12,15 +13,44 @@
 use crate::db::Result;
 use rusqlite::{Connection, OptionalExtension, params};
 
-/// One seeded audition row: every column the seed writes.
-/// `city` is seed data; the `Audition` struct does not expose it.
+/// One seeded theater row: the canonical name, the short name
+/// the derived audition name reads, and the city. Theaters
+/// onboard one at a time, as auditions at new theaters appear.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SeedTheater {
+    pub id: i64,
+    pub name: &'static str,
+    pub short_name: &'static str,
+    pub city: &'static str,
+}
+
+/// One seeded instrument row, named in English.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SeedInstrument {
+    pub id: i64,
+    pub name: &'static str,
+}
+
+/// One seeded role row. Obligation combinations are not seed
+/// rows: the audition carries the obligation role.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SeedRole {
+    pub id: i64,
+    pub name: &'static str,
+}
+
+/// One seeded audition row: every column the seed writes. The
+/// display name derives from the taxonomy links. The priority
+/// weight is per user and lives in enrollments, which the seed
+/// never touches.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct SeedAudition {
     pub id: i64,
-    pub name: &'static str,
-    pub city: &'static str,
+    pub theater_id: i64,
+    pub instrument_id: i64,
+    pub role_id: i64,
+    pub obligation_role_id: Option<i64>,
     pub date: &'static str,
-    pub weight: i64,
 }
 
 /// One seeded piece row: every column the seed writes. The
@@ -101,6 +131,9 @@ type LinkRow = (String, String, Option<i64>, i64, Option<String>);
 /// The seed data: one slice per canonical table.
 #[derive(Debug, Default, PartialEq)]
 pub struct SeedData {
+    pub theaters: &'static [SeedTheater],
+    pub instruments: &'static [SeedInstrument],
+    pub roles: &'static [SeedRole],
     pub auditions: &'static [SeedAudition],
     pub pieces: &'static [SeedPiece],
     pub rounds: &'static [SeedRound],
@@ -124,6 +157,9 @@ pub struct TableReport {
 /// What one seed application did, per table.
 #[derive(Debug, Default, PartialEq)]
 pub struct SeedReport {
+    pub theaters: TableReport,
+    pub instruments: TableReport,
+    pub roles: TableReport,
     pub auditions: TableReport,
     pub pieces: TableReport,
     pub rounds: TableReport,
@@ -135,7 +171,10 @@ pub struct SeedReport {
 
 impl SeedReport {
     fn inserted(&self) -> usize {
-        self.auditions.inserted
+        self.theaters.inserted
+            + self.instruments.inserted
+            + self.roles.inserted
+            + self.auditions.inserted
             + self.pieces.inserted
             + self.rounds.inserted
             + self.links.inserted
@@ -145,7 +184,10 @@ impl SeedReport {
     }
 
     fn updated(&self) -> usize {
-        self.auditions.updated
+        self.theaters.updated
+            + self.instruments.updated
+            + self.roles.updated
+            + self.auditions.updated
             + self.pieces.updated
             + self.rounds.updated
             + self.links.updated
@@ -155,7 +197,10 @@ impl SeedReport {
     }
 
     fn unchanged(&self) -> usize {
-        self.auditions.unchanged
+        self.theaters.unchanged
+            + self.instruments.unchanged
+            + self.roles.unchanged
+            + self.auditions.unchanged
             + self.pieces.unchanged
             + self.rounds.unchanged
             + self.links.unchanged
@@ -167,6 +212,9 @@ impl SeedReport {
     fn overwritten(&self) -> Vec<&str> {
         let mut keys: Vec<&str> = Vec::new();
         for table in [
+            &self.theaters,
+            &self.instruments,
+            &self.roles,
             &self.auditions,
             &self.pieces,
             &self.rounds,
@@ -195,6 +243,9 @@ pub struct TableDiff {
 /// What the read-only comparison found, per table.
 #[derive(Debug, Default, PartialEq)]
 pub struct SeedDiff {
+    pub theaters: TableDiff,
+    pub instruments: TableDiff,
+    pub roles: TableDiff,
     pub auditions: TableDiff,
     pub pieces: TableDiff,
     pub rounds: TableDiff,
@@ -206,7 +257,10 @@ pub struct SeedDiff {
 
 impl SeedDiff {
     fn missing(&self) -> usize {
-        self.auditions.missing.len()
+        self.theaters.missing.len()
+            + self.instruments.missing.len()
+            + self.roles.missing.len()
+            + self.auditions.missing.len()
             + self.pieces.missing.len()
             + self.rounds.missing.len()
             + self.links.missing.len()
@@ -216,7 +270,10 @@ impl SeedDiff {
     }
 
     fn extra(&self) -> usize {
-        self.auditions.extra.len()
+        self.theaters.extra.len()
+            + self.instruments.extra.len()
+            + self.roles.extra.len()
+            + self.auditions.extra.len()
             + self.pieces.extra.len()
             + self.rounds.extra.len()
             + self.links.extra.len()
@@ -226,7 +283,10 @@ impl SeedDiff {
     }
 
     fn different(&self) -> usize {
-        self.auditions.different.len()
+        self.theaters.different.len()
+            + self.instruments.different.len()
+            + self.roles.different.len()
+            + self.auditions.different.len()
             + self.pieces.different.len()
             + self.rounds.different.len()
             + self.links.different.len()
@@ -246,6 +306,9 @@ impl SeedDiff {
 pub fn apply_seed(db: &mut Connection, data: &SeedData) -> Result<SeedReport> {
     let tx = db.transaction()?;
     let mut report = SeedReport::default();
+    seed_theaters(&tx, data.theaters, &mut report.theaters)?;
+    seed_instruments(&tx, data.instruments, &mut report.instruments)?;
+    seed_roles(&tx, data.roles, &mut report.roles)?;
     seed_auditions(&tx, data.auditions, &mut report.auditions)?;
     seed_pieces(&tx, data.pieces, &mut report.pieces)?;
     seed_rounds(&tx, data.rounds, &mut report.rounds)?;
@@ -271,40 +334,153 @@ pub fn apply_seed(db: &mut Connection, data: &SeedData) -> Result<SeedReport> {
     Ok(report)
 }
 
+fn seed_theaters(
+    tx: &rusqlite::Transaction<'_>,
+    rows: &[SeedTheater],
+    report: &mut TableReport,
+) -> Result<()> {
+    let mut existing = tx.prepare("SELECT name, short_name, city FROM theaters WHERE id=?")?;
+    let mut upsert = tx.prepare(
+        "INSERT INTO theaters(id, name, short_name, city) VALUES(?,?,?,?)
+        ON CONFLICT(id) DO UPDATE SET name=excluded.name,
+        short_name=excluded.short_name, city=excluded.city",
+    )?;
+    for row in rows {
+        let found: Option<(String, String, String)> = existing
+            .query_row(params![row.id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+            .optional()?;
+        let wanted = (
+            row.name.to_string(),
+            row.short_name.to_string(),
+            row.city.to_string(),
+        );
+        match found {
+            None => {
+                upsert.execute(params![row.id, row.name, row.short_name, row.city])?;
+                report.inserted += 1;
+            }
+            Some(current) if current != wanted => {
+                upsert.execute(params![row.id, row.name, row.short_name, row.city])?;
+                report.updated += 1;
+                report.overwritten.push(row.id.to_string());
+            }
+            Some(_) => report.unchanged += 1,
+        }
+    }
+    Ok(())
+}
+
+fn seed_instruments(
+    tx: &rusqlite::Transaction<'_>,
+    rows: &[SeedInstrument],
+    report: &mut TableReport,
+) -> Result<()> {
+    let mut existing = tx.prepare("SELECT name FROM instruments WHERE id=?")?;
+    let mut upsert = tx.prepare(
+        "INSERT INTO instruments(id, name) VALUES(?,?)
+        ON CONFLICT(id) DO UPDATE SET name=excluded.name",
+    )?;
+    for row in rows {
+        let found: Option<String> = existing
+            .query_row(params![row.id], |r| r.get(0))
+            .optional()?;
+        match found {
+            None => {
+                upsert.execute(params![row.id, row.name])?;
+                report.inserted += 1;
+            }
+            Some(current) if current != row.name => {
+                upsert.execute(params![row.id, row.name])?;
+                report.updated += 1;
+                report.overwritten.push(row.id.to_string());
+            }
+            Some(_) => report.unchanged += 1,
+        }
+    }
+    Ok(())
+}
+
+fn seed_roles(
+    tx: &rusqlite::Transaction<'_>,
+    rows: &[SeedRole],
+    report: &mut TableReport,
+) -> Result<()> {
+    let mut existing = tx.prepare("SELECT name FROM roles WHERE id=?")?;
+    let mut upsert = tx.prepare(
+        "INSERT INTO roles(id, name) VALUES(?,?)
+        ON CONFLICT(id) DO UPDATE SET name=excluded.name",
+    )?;
+    for row in rows {
+        let found: Option<String> = existing
+            .query_row(params![row.id], |r| r.get(0))
+            .optional()?;
+        match found {
+            None => {
+                upsert.execute(params![row.id, row.name])?;
+                report.inserted += 1;
+            }
+            Some(current) if current != row.name => {
+                upsert.execute(params![row.id, row.name])?;
+                report.updated += 1;
+                report.overwritten.push(row.id.to_string());
+            }
+            Some(_) => report.unchanged += 1,
+        }
+    }
+    Ok(())
+}
+
 fn seed_auditions(
     tx: &rusqlite::Transaction<'_>,
     rows: &[SeedAudition],
     report: &mut TableReport,
 ) -> Result<()> {
-    let mut existing =
-        tx.prepare("SELECT name, city, audition_date, weight FROM auditions WHERE id=?")?;
+    let mut existing = tx.prepare(
+        "SELECT theater_id, instrument_id, role_id, obligation_role_id, audition_date
+        FROM auditions WHERE id=?",
+    )?;
     let mut upsert = tx.prepare(
-        "INSERT INTO auditions(id, name, city, audition_date, weight)
-        VALUES(?,?,?,?,?)
-        ON CONFLICT(id) DO UPDATE SET name=excluded.name, city=excluded.city,
-        audition_date=excluded.audition_date, weight=excluded.weight",
+        "INSERT INTO auditions(id, theater_id, instrument_id, role_id,
+        obligation_role_id, audition_date) VALUES(?,?,?,?,?,?)
+        ON CONFLICT(id) DO UPDATE SET theater_id=excluded.theater_id,
+        instrument_id=excluded.instrument_id, role_id=excluded.role_id,
+        obligation_role_id=excluded.obligation_role_id,
+        audition_date=excluded.audition_date",
     )?;
     for row in rows {
-        let found: Option<(String, String, String, i64)> = existing
+        let found: Option<(i64, i64, i64, Option<i64>, String)> = existing
             .query_row(params![row.id], |r| {
-                Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
+                Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))
             })
             .optional()?;
+        let wanted = (
+            row.theater_id,
+            row.instrument_id,
+            row.role_id,
+            row.obligation_role_id,
+            row.date.to_string(),
+        );
         match found {
             None => {
-                upsert.execute(params![row.id, row.name, row.city, row.date, row.weight])?;
+                upsert.execute(params![
+                    row.id,
+                    row.theater_id,
+                    row.instrument_id,
+                    row.role_id,
+                    row.obligation_role_id,
+                    row.date
+                ])?;
                 report.inserted += 1;
             }
-            Some(current)
-                if current
-                    != (
-                        row.name.to_string(),
-                        row.city.to_string(),
-                        row.date.to_string(),
-                        row.weight,
-                    ) =>
-            {
-                upsert.execute(params![row.id, row.name, row.city, row.date, row.weight])?;
+            Some(current) if current != wanted => {
+                upsert.execute(params![
+                    row.id,
+                    row.theater_id,
+                    row.instrument_id,
+                    row.role_id,
+                    row.obligation_role_id,
+                    row.date
+                ])?;
                 report.updated += 1;
                 report.overwritten.push(row.id.to_string());
             }
@@ -631,6 +807,9 @@ fn seed_link_segments(
 /// column, so it never counts as different.
 pub fn compare_seed(db: &Connection, data: &SeedData) -> Result<SeedDiff> {
     let mut diff = SeedDiff::default();
+    compare_theaters(db, data.theaters, &mut diff.theaters)?;
+    compare_instruments(db, data.instruments, &mut diff.instruments)?;
+    compare_roles(db, data.roles, &mut diff.roles)?;
     compare_auditions(db, data.auditions, &mut diff.auditions)?;
     compare_pieces(db, data.pieces, &mut diff.pieces)?;
     compare_rounds(db, data.rounds, &mut diff.rounds)?;
@@ -641,8 +820,8 @@ pub fn compare_seed(db: &Connection, data: &SeedData) -> Result<SeedDiff> {
     Ok(diff)
 }
 
-fn compare_auditions(db: &Connection, rows: &[SeedAudition], diff: &mut TableDiff) -> Result<()> {
-    let mut stmt = db.prepare("SELECT id, name, city, audition_date, weight FROM auditions")?;
+fn compare_theaters(db: &Connection, rows: &[SeedTheater], diff: &mut TableDiff) -> Result<()> {
+    let mut stmt = db.prepare("SELECT id, name, short_name, city FROM theaters")?;
     let stored = stmt
         .query_map([], |r| {
             Ok((
@@ -651,17 +830,101 @@ fn compare_auditions(db: &Connection, rows: &[SeedAudition], diff: &mut TableDif
                     r.get::<_, String>(1)?,
                     r.get::<_, String>(2)?,
                     r.get::<_, String>(3)?,
-                    r.get::<_, i64>(4)?,
                 ),
             ))
         })?
-        .collect::<Result<std::collections::HashMap<i64, (String, String, String, i64)>>>()?;
+        .collect::<Result<std::collections::HashMap<i64, (String, String, String)>>>()?;
     for row in rows {
         let wanted = (
             row.name.to_string(),
+            row.short_name.to_string(),
             row.city.to_string(),
+        );
+        match stored.get(&row.id) {
+            None => diff.missing.push(row.id.to_string()),
+            Some(current) if *current != wanted => diff.different.push(row.id.to_string()),
+            Some(_) => {}
+        }
+    }
+    for id in stored.keys() {
+        if !rows.iter().any(|row| row.id == *id) {
+            diff.extra.push(id.to_string());
+        }
+    }
+    Ok(())
+}
+
+fn compare_instruments(
+    db: &Connection,
+    rows: &[SeedInstrument],
+    diff: &mut TableDiff,
+) -> Result<()> {
+    let mut stmt = db.prepare("SELECT id, name FROM instruments")?;
+    let stored = stmt
+        .query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))?
+        .collect::<Result<std::collections::HashMap<i64, String>>>()?;
+    for row in rows {
+        match stored.get(&row.id) {
+            None => diff.missing.push(row.id.to_string()),
+            Some(current) if current != row.name => diff.different.push(row.id.to_string()),
+            Some(_) => {}
+        }
+    }
+    for id in stored.keys() {
+        if !rows.iter().any(|row| row.id == *id) {
+            diff.extra.push(id.to_string());
+        }
+    }
+    Ok(())
+}
+
+fn compare_roles(db: &Connection, rows: &[SeedRole], diff: &mut TableDiff) -> Result<()> {
+    let mut stmt = db.prepare("SELECT id, name FROM roles")?;
+    let stored = stmt
+        .query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))?
+        .collect::<Result<std::collections::HashMap<i64, String>>>()?;
+    for row in rows {
+        match stored.get(&row.id) {
+            None => diff.missing.push(row.id.to_string()),
+            Some(current) if current != row.name => diff.different.push(row.id.to_string()),
+            Some(_) => {}
+        }
+    }
+    for id in stored.keys() {
+        if !rows.iter().any(|row| row.id == *id) {
+            diff.extra.push(id.to_string());
+        }
+    }
+    Ok(())
+}
+
+fn compare_auditions(db: &Connection, rows: &[SeedAudition], diff: &mut TableDiff) -> Result<()> {
+    let mut stmt = db.prepare(
+        "SELECT id, theater_id, instrument_id, role_id, obligation_role_id, audition_date
+        FROM auditions",
+    )?;
+    let stored = stmt
+        .query_map([], |r| {
+            Ok((
+                r.get::<_, i64>(0)?,
+                (
+                    r.get::<_, i64>(1)?,
+                    r.get::<_, i64>(2)?,
+                    r.get::<_, i64>(3)?,
+                    r.get::<_, Option<i64>>(4)?,
+                    r.get::<_, String>(5)?,
+                ),
+            ))
+        })?
+        .collect::<Result<std::collections::HashMap<i64, (i64, i64, i64, Option<i64>, String)>>>(
+        )?;
+    for row in rows {
+        let wanted = (
+            row.theater_id,
+            row.instrument_id,
+            row.role_id,
+            row.obligation_role_id,
             row.date.to_string(),
-            row.weight,
         );
         match stored.get(&row.id) {
             None => diff.missing.push(row.id.to_string()),
@@ -932,6 +1195,9 @@ mod tests {
     /// data touch, one row per line, in primary-key order.
     fn dump(db: &Connection) -> String {
         let tables: &[(&str, &str)] = &[
+            ("theaters", "id"),
+            ("instruments", "id"),
+            ("roles", "id"),
             ("auditions", "id"),
             ("pieces", "id"),
             ("audition_rounds", "id"),
@@ -985,6 +1251,9 @@ mod tests {
     #[test]
     fn fresh_database_holds_the_seed() {
         let db = open_memory().unwrap();
+        assert_eq!(count(&db, "theaters"), 5);
+        assert_eq!(count(&db, "instruments"), 22);
+        assert_eq!(count(&db, "roles"), 4);
         assert_eq!(count(&db, "auditions"), 6);
         assert_eq!(count(&db, "audition_links"), 18);
         assert_eq!(count(&db, "audition_rounds"), 13);
@@ -1018,10 +1287,20 @@ mod tests {
             .query_row("SELECT composer FROM pieces WHERE id=1", [], |r| r.get(0))
             .unwrap();
         assert_eq!(composer, "Beethoven");
-        let name: String = db
-            .query_row("SELECT name FROM auditions WHERE id=6", [], |r| r.get(0))
+        let (short_name, instrument, role): (String, String, String) = db
+            .query_row(
+                "SELECT t.short_name, i.name, r.name FROM auditions a
+                JOIN theaters t ON t.id = a.theater_id
+                JOIN instruments i ON i.id = a.instrument_id
+                JOIN roles r ON r.id = a.role_id WHERE a.id = 6",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
             .unwrap();
-        assert_eq!(name, "La Fenice — Violoncello di fila");
+        assert_eq!(
+            (short_name.as_str(), instrument.as_str(), role.as_str()),
+            ("La Fenice", "Cello", "Fila")
+        );
         let diff = compare_seed(&db, &SEED).unwrap();
         assert_eq!(diff.missing(), 0);
         assert_eq!(diff.extra(), 0);
@@ -1081,19 +1360,37 @@ mod tests {
         {
             let db = open_db(&path).unwrap();
             db.execute(
-                "INSERT INTO auditions(id, name, city, audition_date, weight)
-                VALUES(7, 'Extra', '', '2027-03-01', 2)",
+                "INSERT INTO theaters(id, name, short_name, city)
+                VALUES(99, 'Extra Theater', 'Extra', 'Extra City')",
+                [],
+            )
+            .unwrap();
+            db.execute(
+                "INSERT INTO instruments(id, name) VALUES(99, 'Extra Instrument')",
+                [],
+            )
+            .unwrap();
+            db.execute("INSERT INTO roles(id, name) VALUES(99, 'Extra Role')", [])
+                .unwrap();
+            db.execute(
+                "INSERT INTO auditions(id, theater_id, instrument_id, role_id, audition_date)
+                VALUES(7, 99, 99, 99, '2027-03-01')",
                 [],
             )
             .unwrap();
         }
         let db = open_db(&path).unwrap();
-        let name: String = db
-            .query_row("SELECT name FROM auditions WHERE id=7", [], |r| r.get(0))
+        let date: String = db
+            .query_row("SELECT audition_date FROM auditions WHERE id=7", [], |r| {
+                r.get(0)
+            })
             .unwrap();
-        assert_eq!(name, "Extra");
+        assert_eq!(date, "2027-03-01");
         assert_eq!(count(&db, "auditions"), 7);
         let diff = compare_seed(&db, &SEED).unwrap();
+        assert_eq!(diff.theaters.extra, vec!["99".to_string()]);
+        assert_eq!(diff.instruments.extra, vec!["99".to_string()]);
+        assert_eq!(diff.roles.extra, vec!["99".to_string()]);
         assert_eq!(diff.auditions.extra, vec!["7".to_string()]);
         drop(db);
         cleanup(&path);
@@ -1119,6 +1416,14 @@ mod tests {
                 params![SEEDED_USER_ID],
             )
             .unwrap();
+            // The user priority lives in the enrollment. The
+            // seed never touches it, so a reorder survives a
+            // restart.
+            db.execute(
+                "UPDATE enrollments SET weight=5 WHERE user_id=? AND audition_id=1",
+                params![SEEDED_USER_ID],
+            )
+            .unwrap();
             drop(db);
             id
         };
@@ -1141,6 +1446,14 @@ mod tests {
             )
             .unwrap();
         assert_eq!(enrolled, 1);
+        let weight: i64 = db
+            .query_row(
+                "SELECT weight FROM enrollments WHERE user_id=? AND audition_id=1",
+                params![SEEDED_USER_ID],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(weight, 5);
         drop(db);
         cleanup(&path);
     }
@@ -1151,10 +1464,11 @@ mod tests {
     fn seed_addition_through_a_custom_instance() {
         static EXTRA_AUDITIONS: &[SeedAudition] = &[SeedAudition {
             id: 7,
-            name: "Extra",
-            city: "",
+            theater_id: 1,
+            instrument_id: 3,
+            role_id: 4,
+            obligation_role_id: None,
             date: "2027-03-01",
-            weight: 2,
         }];
         let extra = SeedData {
             auditions: EXTRA_AUDITIONS,
@@ -1168,10 +1482,12 @@ mod tests {
         assert_eq!(second.auditions.inserted, 0);
         assert_eq!(second.auditions.updated, 0);
         assert_eq!(second.auditions.unchanged, 1);
-        let name: String = db
-            .query_row("SELECT name FROM auditions WHERE id=7", [], |r| r.get(0))
+        let date: String = db
+            .query_row("SELECT audition_date FROM auditions WHERE id=7", [], |r| {
+                r.get(0)
+            })
             .unwrap();
-        assert_eq!(name, "Extra");
+        assert_eq!(date, "2027-03-01");
         assert_eq!(count(&db, "pieces"), 49);
     }
 
@@ -1182,6 +1498,14 @@ mod tests {
     #[test]
     fn comparison_and_overwrite_cover_every_table() {
         let mut db = open_memory().unwrap();
+        // The taxonomy foreign keys restrict deletion: the
+        // audition goes first, then its theater. The seed
+        // restores every row.
+        db.execute("DELETE FROM auditions WHERE id=6", []).unwrap();
+        db.execute("DELETE FROM theaters WHERE id=5", []).unwrap();
+        db.execute("DELETE FROM instruments WHERE id=22", [])
+            .unwrap();
+        db.execute("DELETE FROM roles WHERE id=1", []).unwrap();
         db.execute("DELETE FROM auditions WHERE id=2", []).unwrap();
         db.execute("DELETE FROM pieces WHERE id=45", []).unwrap();
         db.execute("DELETE FROM audition_rounds WHERE id=1", [])
@@ -1199,8 +1523,20 @@ mod tests {
             [],
         )
         .unwrap();
-        db.execute("UPDATE auditions SET weight=weight+100 WHERE id=1", [])
+        db.execute(
+            "UPDATE theaters SET short_name=short_name || 'x' WHERE id=1",
+            [],
+        )
+        .unwrap();
+        db.execute("UPDATE instruments SET name=name || 'x' WHERE id=3", [])
             .unwrap();
+        db.execute("UPDATE roles SET name=name || 'x' WHERE id=4", [])
+            .unwrap();
+        db.execute(
+            "UPDATE auditions SET audition_date='2027-01-09' WHERE id=1",
+            [],
+        )
+        .unwrap();
         db.execute("UPDATE pieces SET difficulty=difficulty+100 WHERE id=2", [])
             .unwrap();
         db.execute("UPDATE audition_rounds SET name=name || 'x' WHERE id=2", [])
@@ -1218,6 +1554,9 @@ mod tests {
         db.execute("UPDATE segments SET alias=alias || 'x' WHERE id=2", [])
             .unwrap();
         let diff = compare_seed(&db, &SEED).unwrap();
+        assert!(diff.theaters.missing.contains(&"5".to_string()));
+        assert!(diff.instruments.missing.contains(&"22".to_string()));
+        assert!(diff.roles.missing.contains(&"1".to_string()));
         assert!(diff.auditions.missing.contains(&"2".to_string()));
         assert!(diff.pieces.missing.contains(&"45".to_string()));
         assert!(diff.rounds.missing.contains(&"1".to_string()));
@@ -1225,6 +1564,9 @@ mod tests {
         assert!(diff.piece_auditions.missing.contains(&"29:3".to_string()));
         assert!(diff.segments.missing.contains(&"1".to_string()));
         assert!(diff.link_segments.missing.contains(&"25:1:22".to_string()));
+        assert!(diff.theaters.different.contains(&"1".to_string()));
+        assert!(diff.instruments.different.contains(&"3".to_string()));
+        assert!(diff.roles.different.contains(&"4".to_string()));
         assert!(diff.auditions.different.contains(&"1".to_string()));
         assert!(diff.pieces.different.contains(&"2".to_string()));
         assert!(diff.rounds.different.contains(&"2".to_string()));
@@ -1232,18 +1574,27 @@ mod tests {
         assert!(diff.piece_auditions.different.contains(&"30:3".to_string()));
         assert!(diff.segments.different.contains(&"2".to_string()));
         let report = apply_seed(&mut db, &SEED).unwrap();
+        assert_eq!(report.theaters.updated, 1);
+        assert_eq!(report.instruments.updated, 1);
+        assert_eq!(report.roles.updated, 1);
         assert_eq!(report.auditions.updated, 1);
         assert_eq!(report.pieces.updated, 1);
         assert_eq!(report.rounds.updated, 1);
         assert_eq!(report.links.updated, 1);
         assert_eq!(report.piece_auditions.updated, 1);
         assert_eq!(report.segments.updated, 1);
+        assert_eq!(report.theaters.overwritten, vec!["1".to_string()]);
+        assert_eq!(report.instruments.overwritten, vec!["3".to_string()]);
+        assert_eq!(report.roles.overwritten, vec!["4".to_string()]);
         assert_eq!(report.auditions.overwritten, vec!["1".to_string()]);
         assert_eq!(report.pieces.overwritten, vec!["2".to_string()]);
         assert_eq!(report.rounds.overwritten, vec!["2".to_string()]);
         assert_eq!(report.links.overwritten, vec!["2".to_string()]);
         assert_eq!(report.piece_auditions.overwritten, vec!["30:3".to_string()]);
         assert_eq!(report.segments.overwritten, vec!["2".to_string()]);
+        assert!(report.theaters.inserted >= 1);
+        assert!(report.instruments.inserted >= 1);
+        assert!(report.roles.inserted >= 1);
         assert!(report.auditions.inserted >= 1);
         assert!(report.pieces.inserted >= 1);
         assert!(report.rounds.inserted >= 1);

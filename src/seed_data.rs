@@ -5,13 +5,16 @@
 //! match the live database; gaps stay gaps.
 
 use crate::seed::{
-    SeedAudition, SeedData, SeedLink, SeedLinkSegment, SeedPiece, SeedPieceAudition, SeedRound,
-    SeedSegment,
+    SeedAudition, SeedData, SeedInstrument, SeedLink, SeedLinkSegment, SeedPiece,
+    SeedPieceAudition, SeedRole, SeedRound, SeedSegment, SeedTheater,
 };
 
-/// The compiled seed: every audition, piece, and segment
-/// with their links and rounds.
+/// The compiled seed: the taxonomy, every audition, piece, and
+/// segment with their links and rounds.
 pub static SEED: SeedData = SeedData {
+    theaters: THEATERS,
+    instruments: INSTRUMENTS,
+    roles: ROLES,
     auditions: AUDITIONS,
     pieces: PIECES,
     rounds: ROUNDS,
@@ -21,48 +24,203 @@ pub static SEED: SeedData = SeedData {
     link_segments: LINK_SEGMENTS,
 };
 
+/// The theaters the seeded auditions sit at. A new theater
+/// onboards here when an audition at that theater appears.
+static THEATERS: &[SeedTheater] = &[
+    SeedTheater {
+        id: 1,
+        name: "Accademia Nazionale di Santa Cecilia",
+        short_name: "Santa Cecilia",
+        city: "Roma",
+    },
+    SeedTheater {
+        id: 2,
+        name: "Teatro dell'Opera di Roma",
+        short_name: "Opera di Roma",
+        city: "Roma",
+    },
+    SeedTheater {
+        id: 3,
+        name: "Teatro di San Carlo",
+        short_name: "San Carlo",
+        city: "Napoli",
+    },
+    SeedTheater {
+        id: 4,
+        name: "Teatro Lirico di Cagliari",
+        short_name: "Cagliari",
+        city: "Cagliari",
+    },
+    SeedTheater {
+        id: 5,
+        name: "Teatro La Fenice",
+        short_name: "La Fenice",
+        city: "Venezia",
+    },
+];
+
+/// The orchestral instruments, named in English.
+static INSTRUMENTS: &[SeedInstrument] = &[
+    SeedInstrument {
+        id: 1,
+        name: "Violin",
+    },
+    SeedInstrument {
+        id: 2,
+        name: "Viola",
+    },
+    SeedInstrument {
+        id: 3,
+        name: "Cello",
+    },
+    SeedInstrument {
+        id: 4,
+        name: "Double Bass",
+    },
+    SeedInstrument {
+        id: 5,
+        name: "Flute",
+    },
+    SeedInstrument {
+        id: 6,
+        name: "Piccolo",
+    },
+    SeedInstrument {
+        id: 7,
+        name: "Oboe",
+    },
+    SeedInstrument {
+        id: 8,
+        name: "English Horn",
+    },
+    SeedInstrument {
+        id: 9,
+        name: "Clarinet",
+    },
+    SeedInstrument {
+        id: 10,
+        name: "Bass Clarinet",
+    },
+    SeedInstrument {
+        id: 11,
+        name: "Bassoon",
+    },
+    SeedInstrument {
+        id: 12,
+        name: "Contrabassoon",
+    },
+    SeedInstrument {
+        id: 13,
+        name: "Horn",
+    },
+    SeedInstrument {
+        id: 14,
+        name: "Trumpet",
+    },
+    SeedInstrument {
+        id: 15,
+        name: "Trombone",
+    },
+    SeedInstrument {
+        id: 16,
+        name: "Bass Trombone",
+    },
+    SeedInstrument {
+        id: 17,
+        name: "Tuba",
+    },
+    SeedInstrument {
+        id: 18,
+        name: "Timpani",
+    },
+    SeedInstrument {
+        id: 19,
+        name: "Percussion",
+    },
+    SeedInstrument {
+        id: 20,
+        name: "Harp",
+    },
+    SeedInstrument {
+        id: 21,
+        name: "Piano",
+    },
+    SeedInstrument {
+        id: 22,
+        name: "Celesta",
+    },
+];
+
+/// The orchestra roles, in the terms the notices use. An
+/// obligation combination is not a role row: the audition
+/// carries the obligation role.
+static ROLES: &[SeedRole] = &[
+    SeedRole {
+        id: 1,
+        name: "Spalla",
+    },
+    SeedRole {
+        id: 2,
+        name: "Primo",
+    },
+    SeedRole {
+        id: 3,
+        name: "Secondo",
+    },
+    SeedRole {
+        id: 4,
+        name: "Fila",
+    },
+];
+
 static AUDITIONS: &[SeedAudition] = &[
     SeedAudition {
         id: 1,
-        name: "Santa Cecilia",
-        city: "Roma",
+        theater_id: 1,
+        instrument_id: 3,
+        role_id: 4,
+        obligation_role_id: None,
         date: "2027-01-08",
-        weight: 5,
     },
     SeedAudition {
         id: 2,
-        name: "Opera di Roma",
-        city: "Roma",
+        theater_id: 2,
+        instrument_id: 3,
+        role_id: 3,
+        obligation_role_id: None,
         date: "2026-11-23",
-        weight: 4,
     },
     SeedAudition {
         id: 3,
-        name: "San Carlo",
-        city: "Napoli",
+        theater_id: 3,
+        instrument_id: 3,
+        role_id: 4,
+        obligation_role_id: None,
         date: "2026-12-14",
-        weight: 4,
     },
     SeedAudition {
         id: 4,
-        name: "Cagliari (Secondo)",
-        city: "Cagliari",
+        theater_id: 4,
+        instrument_id: 3,
+        role_id: 3,
+        obligation_role_id: Some(4),
         date: "2026-11-16",
-        weight: 3,
     },
     SeedAudition {
         id: 5,
-        name: "Cagliari (Fila)",
-        city: "Cagliari",
+        theater_id: 4,
+        instrument_id: 3,
+        role_id: 4,
+        obligation_role_id: Some(3),
         date: "2026-11-17",
-        weight: 3,
     },
     SeedAudition {
         id: 6,
-        name: "La Fenice — Violoncello di fila",
-        city: "Venezia",
+        theater_id: 5,
+        instrument_id: 3,
+        role_id: 4,
+        obligation_role_id: None,
         date: "2027-02-15",
-        weight: 3,
     },
 ];
 
