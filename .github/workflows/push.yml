@@ -124,8 +124,8 @@ jobs:
         run: |
           npm --prefix app ci
           npm --prefix app run generate:client
-          git diff --exit-code -- app/src/client
-          test -z "$(git status --porcelain -- app/src/client)"
+          git diff --exit-code -- backend/openapi.json app/src/client
+          test -z "$(git status --porcelain -- backend/openapi.json app/src/client)"
 
   docker:
     needs: [rust, app]
@@ -180,7 +180,7 @@ jobs:
             docker.io/library/alpine:3.22 \
             nsenter -t 1 -m -u -i -n -p -- sh -euc '
               for attempt in $(seq 1 30); do
-                if curl -fsS -o /dev/null http://127.0.0.1:65530/diary && curl -fsS -o /dev/null http://127.0.0.1:65530/app/ && curl -fsS -o /dev/null http://127.0.0.1:65530/api/today; then
+                if curl -fsS -o /dev/null http://127.0.0.1:65530/ && curl -fsS -o /dev/null http://127.0.0.1:65530/api/today; then
                   exit 0
                 fi
                 sleep 2

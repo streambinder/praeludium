@@ -4,7 +4,7 @@ Opinionated daily practice diary for orchestral audition preparation: an
 explainable score decides what to practise, and minutes and confidence are
 tracked per piece.
 
-The OpenAPI document is generated from the backend and never committed.
-Regenerate it and the TypeScript client with
-`npm --prefix app run generate:client`; CI fails when the committed
-client differs from the regenerated one.
+The OpenAPI document and the TypeScript client are generated files,
+committed for reproducibility and marked as generated in
+`.gitattributes`; do not edit them by hand. Regenerate both with
+`npm --prefix app run generate:client`; CI fails on drift.

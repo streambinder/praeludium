@@ -15,6 +15,6 @@ describe("App shell", () => {
       </QueryClientProvider>,
     );
     expect(html).toContain("præludium");
-    expect(html).toContain("/app/favicon.svg");
+    expect(html).toContain("/favicon.svg");
   });
 });

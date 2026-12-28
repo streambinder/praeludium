@@ -55,7 +55,22 @@ shadcn/ui on Radix with Tailwind CSS at build time.
 Owner directives carried into the port: reuse the
 library built-ins as much as possible, customize
 only the palette and the font, defaults carry every
-component the library covers. The cycle 021 asset
+component the library covers. Owner rule of
+2026-12-28, recorded at the cutover: wherever
+possible, use React built-in or battle-tested
+community components and libraries; do not
+reimplement custom. Custom code stays only where
+no proven equivalent exists, declared in the pull
+request. The cutover audit declared the follow-up
+candidates: maintained chart and drag libraries,
+the Radix tooltip, and the string helper against a
+maintained i18n library. Generated files stay
+committed for reproducibility and are marked as
+generated (owner rule, 2026-12-28): the OpenAPI
+document and the generated client carry
+`linguist-generated` in `.gitattributes`, the
+client carries the generator header, and the drift
+check keeps regeneration the only write path. The cycle 021 asset
 rule, third-party assets from a network wherever
 possible, ends for this surface: a build-time
 framework bundles its assets, and the fonts bundle
