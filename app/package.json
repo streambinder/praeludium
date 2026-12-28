@@ -40,5 +40,9 @@
   },
   "engines": {
     "node": ">=24"
+  },
+  "overrides": {
+    "cross-spawn": "^7.1.1",
+    "js-yaml": "^4.3.2"
   }
 }
