@@ -9,7 +9,7 @@
 {% if Chips %}
 <div class="chips map-filters">
 <a class="badge" data-variant="{% if TuttiOn %}primary{% else %}outline{% endif %}" href="/diary">{{ t("diary.all") }}</a>
-{% for chip in Chips %}<a class="badge{% if chip.Past %} muted{% endif %}" data-variant="{% if chip.Selected %}primary{% else %}outline{% endif %}" href="{{ chip.Href }}">{{ chip.Name }}<span class="prep-pin" tabindex="0" aria-label="{{ t("prep.label", pct(chip.Prep)) }}"><span class="prep-dot lv{{ chip.Level }}"></span><span class="pin-tip" aria-hidden="true">{{ t("prep.label", pct(chip.Prep)) }}</span></span></a>{% endfor %}
+{% for chip in Chips %}<a class="badge{% if chip.Past and not chip.Selected %} muted{% endif %}" data-variant="{% if chip.Selected %}primary{% else %}outline{% endif %}" href="{{ chip.Href }}">{{ chip.Name }}<span class="prep-pin" tabindex="0" aria-label="{{ t("prep.label", pct(chip.Prep)) }}"><span class="prep-dot lv{{ chip.Level }}"></span><span class="pin-tip" aria-hidden="true">{{ t("prep.label", pct(chip.Prep)) }}</span></span></a>{% endfor %}
 </div>
 {% endif %}
 {% if PrepMap %}
