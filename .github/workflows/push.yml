@@ -57,7 +57,7 @@ jobs:
           # the CLI tracks them by hash, so linting them fights every refresh.
           # .github/.specify/memory/ stays linted: the constitution and the decision
           # register are authored content. Spec files live in .github/specs/.
-          FILTER_REGEX_EXCLUDE: "backend/templates/.*|app/node_modules/.*|app/dist/.*|app/package-lock.json|\\.specify/(commands|templates|scripts|workflows|integrations)/.*|\\.specify/[^/]+\\.json"
+          FILTER_REGEX_EXCLUDE: "backend/templates/.*|backend/openapi.json|app/node_modules/.*|app/dist/.*|app/src/client/.*|app/package-lock.json|\\.specify/(commands|templates|scripts|workflows|integrations)/.*|\\.specify/[^/]+\\.json"
           SAVE_SUPER_LINTER_OUTPUT: false
           MULTI_STATUS: false
           LOG_LEVEL: WARN
@@ -101,6 +101,27 @@ jobs:
       - run: npm run lint
       - run: npm test
       - run: npm run build
+
+  contract:
+    needs: [lint]
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install stable
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+      - name: Regenerate the OpenAPI document and the client, fail on drift
+        run: |
+          cargo run --locked --manifest-path backend/Cargo.toml --example openapi > backend/openapi.json
+          npm --prefix app ci
+          npm --prefix app run generate:client
+          git diff --exit-code -- backend/openapi.json app/src/client
+          test -z "$(git status --porcelain -- backend/openapi.json app/src/client)"
 
   docker:
     needs: [rust, app]

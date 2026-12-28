@@ -1,6 +1,7 @@
 //! Præludium: a daily practice diary for a cellist who prepares for
 //! orchestra auditions.
 
+pub mod api;
 pub mod db;
 pub mod handlers;
 pub mod i18n;

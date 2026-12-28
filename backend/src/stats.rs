@@ -317,9 +317,11 @@ pub struct StatRow {
 
 /// One ISO week with the mean confidence of its studied, rated
 /// sessions.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, Serialize)]
 pub struct ConfWeek {
+    #[serde(rename = "Monday")]
     pub monday: String,
+    #[serde(rename = "Mean")]
     pub mean: f64,
 }
 
@@ -407,9 +409,11 @@ pub fn build_conf_chart(weeks: &[ConfWeek], lang: &str) -> WeekChart {
     chart
 }
 
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, Serialize)]
 pub struct WeekCount {
+    #[serde(rename = "Monday")]
     pub monday: String,
+    #[serde(rename = "Days")]
     pub days: i64,
 }
 
@@ -536,6 +540,32 @@ pub struct DiaryStats {
     pub konst: DistChart,
     #[serde(rename = "HasConst")]
     pub has_const: bool,
+    #[serde(rename = "Streak")]
+    pub streak: i64,
+}
+
+/// One distribution band of piece study totals.
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct DistBand {
+    #[serde(rename = "Label")]
+    pub label: String,
+    #[serde(rename = "Count")]
+    pub count: i64,
+}
+
+/// The diary statistics aggregates before chart rendering.
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct RawDiaryStats {
+    #[serde(rename = "Dist")]
+    pub dist: Vec<DistBand>,
+    #[serde(rename = "DistPieces")]
+    pub dist_pieces: i64,
+    #[serde(rename = "Weeks")]
+    pub weeks: Vec<WeekPoint>,
+    #[serde(rename = "ConfWeeks")]
+    pub conf_weeks: Vec<ConfWeek>,
+    #[serde(rename = "WeekCounts")]
+    pub week_counts: Vec<WeekCount>,
     #[serde(rename = "Streak")]
     pub streak: i64,
 }
@@ -673,6 +703,52 @@ impl App {
         Ok(coverage)
     }
 
+    /// Studied, rated sessions as confidence observations.
+    pub fn conf_rows(&self) -> Result<Vec<ConfSession>> {
+        let db = self.db.lock().unwrap_or_else(|p| p.into_inner());
+        let mut stmt = db.prepare(
+            "SELECT date, confidence FROM sessions WHERE minutes > 0 AND confidence > 0 ORDER BY date",
+        )?;
+        let rows = stmt
+            .query_map([], |row| {
+                Ok(ConfSession {
+                    date: row.get(0)?,
+                    conf: row.get(1)?,
+                })
+            })?
+            .collect::<Result<Vec<_>>>()?;
+        Ok(rows)
+    }
+
+    /// The aggregates behind the diary charts, unrendered:
+    /// distribution bands, weekly hours, weekly confidence,
+    /// consistency counts, and the current streak.
+    pub fn raw_diary_stats(&self) -> Result<RawDiaryStats> {
+        let totals = self.piece_totals()?;
+        let mut counts = vec![0i64; DIST_EDGES.len() - 1];
+        for tot in &totals {
+            if *tot > 0 {
+                counts[dist_bucket(*tot)] += 1;
+            }
+        }
+        let days = self.day_totals()?;
+        Ok(RawDiaryStats {
+            dist: counts
+                .iter()
+                .enumerate()
+                .map(|(bucket, count)| DistBand {
+                    label: dist_label(bucket),
+                    count: *count,
+                })
+                .collect(),
+            dist_pieces: totals.len() as i64,
+            weeks: aggregate_weeks(&days),
+            conf_weeks: aggregate_conf_weeks(&self.conf_rows()?),
+            week_counts: week_counts(&days),
+            streak: current_streak(&days, &crate::db::today_str()),
+        })
+    }
+
     pub fn diary_stats(&self, lang: &str) -> Result<DiaryStats> {
         let mut out = DiaryStats::default();
         let totals = self.piece_totals()?;
@@ -696,20 +772,7 @@ impl App {
         out.auditions = self.audition_time_rows()?;
         out.coverage = self.coverage_rows()?;
         // Mean confidence of studied, rated sessions, by week.
-        let conf_rows = {
-            let db = self.db.lock().unwrap_or_else(|p| p.into_inner());
-            let mut stmt = db.prepare(
-                "SELECT date, confidence FROM sessions WHERE minutes > 0 AND confidence > 0 ORDER BY date",
-            )?;
-
-            stmt.query_map([], |row| {
-                Ok(ConfSession {
-                    date: row.get(0)?,
-                    conf: row.get(1)?,
-                })
-            })?
-            .collect::<Result<Vec<_>>>()?
-        };
+        let conf_rows = self.conf_rows()?;
         let cweeks = aggregate_conf_weeks(&conf_rows);
         if !cweeks.is_empty() {
             out.conf = build_conf_chart(&cweeks, lang);
