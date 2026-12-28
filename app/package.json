@@ -9,7 +9,7 @@
     "typecheck": "tsc -b --noEmit",
     "lint": "biome check --config-path ../.github/linters/biome.json src vite.config.ts vitest.config.ts openapi-ts.config.ts",
     "test": "vitest run",
-    "generate:client": "openapi-ts"
+    "generate:client": "cargo run --locked --manifest-path ../backend/Cargo.toml --example openapi > ../backend/openapi.json && openapi-ts"
   },
   "dependencies": {
     "@fontsource-variable/fraunces": "^6.0.1",

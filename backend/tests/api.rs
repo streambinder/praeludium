@@ -711,13 +711,11 @@ async fn recording_flow() {
 }
 
 #[test]
-fn openapi_document_matches_committed() {
+fn openapi_document_covers_the_api() {
+    // The document is generated and never committed; the
+    // contract CI job diffs the regenerated client instead.
     let generated: serde_json::Value =
         serde_json::from_str(&praeludium::api::openapi_json()).unwrap();
-    let committed_path = format!("{}/openapi.json", env!("CARGO_MANIFEST_DIR"));
-    let committed: serde_json::Value =
-        serde_json::from_str(&std::fs::read_to_string(committed_path).unwrap()).unwrap();
-    assert_eq!(generated, committed);
     let paths = generated["paths"].as_object().unwrap();
     let operations: usize = paths
         .values()

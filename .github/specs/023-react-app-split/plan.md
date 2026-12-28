@@ -73,8 +73,9 @@ change in this cycle.
    Docker build, seeded smoke. Rollback: revert.
 2. **API beside HTML.** Add the `api` module, one
    handler per inventory operation, serde types,
-   utoipa annotations, the committed OpenAPI
-   document, the generated Hey API client, and the
+   utoipa annotations, the generated OpenAPI
+   document (ignored, never committed), the
+   generated Hey API client, and the
    drift check. The HTML interface stays the only
    interface. Verify: route tests per operation,
    coverage gate, drift check proven on a deliberate

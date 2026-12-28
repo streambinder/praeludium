@@ -28,8 +28,9 @@
 
 - [x] T008 `api` module with one handler per
       inventory operation and shared validation
-- [x] T009 utoipa OpenAPI document committed, Hey
-      API client committed, drift check in CI
+- [x] T009 utoipa OpenAPI document generated and
+      ignored, Hey API client committed, drift
+      check in CI
 - [x] T010 Route tests per operation, coverage gate,
       drift check proven on a deliberate change
 - [x] T011 Pull request, merge on the owner
