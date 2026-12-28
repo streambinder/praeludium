@@ -966,6 +966,12 @@ async fn diary_all_map_hides_past_only_pieces() {
         !body.contains("Pastonly"),
         "past-only piece hidden in all view"
     );
+    assert!(
+        body.contains(&format!(
+            "class=\"badge muted\" data-variant=\"outline\" href=\"&#x2f;diary?c={past}\""
+        )),
+        "unselected past chip stays muted outline"
+    );
 
     let resp = r
         .clone()
@@ -979,6 +985,14 @@ async fn diary_all_map_hides_past_only_pieces() {
     assert!(
         !body.contains("Futureonly"),
         "past chip hides future-only piece"
+    );
+    assert!(
+        body.contains("class=\"badge\" data-variant=\"primary\" href=\"&#x2f;diary\""),
+        "selected past chip renders as a normal selected chip"
+    );
+    assert!(
+        !body.contains("class=\"badge muted\" data-variant=\"primary\""),
+        "selected past chip is not muted"
     );
 }
 
