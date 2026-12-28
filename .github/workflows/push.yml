@@ -122,11 +122,10 @@ jobs:
           cache-dependency-path: app/package-lock.json
       - name: Regenerate the OpenAPI document and the client, fail on drift
         run: |
-          cargo run --locked --manifest-path backend/Cargo.toml --example openapi > backend/openapi.json
           npm --prefix app ci
           npm --prefix app run generate:client
-          git diff --exit-code -- backend/openapi.json app/src/client
-          test -z "$(git status --porcelain -- backend/openapi.json app/src/client)"
+          git diff --exit-code -- app/src/client
+          test -z "$(git status --porcelain -- app/src/client)"
 
   docker:
     needs: [rust, app]

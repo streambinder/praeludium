@@ -265,8 +265,11 @@ verifies parity on the checklist, not on impressions.
 
 The backend generates the OpenAPI document from its
 code. The app generates its client from the document.
-Continuous integration fails when either generation
-differs from the committed output.
+Continuous integration regenerates both and fails
+when the client differs from the committed client.
+The document itself is a generated artifact and
+stays out of the repository (owner decision,
+2026-12-28).
 
 **Acceptance Scenarios**:
 
@@ -329,9 +332,10 @@ Backend:
   operation, request and response types with serde,
   and the OpenAPI generation. The recommendation is
   utoipa with its Axum integration; Q-2 decides.
-- The OpenAPI document generates to a committed
-  file. A continuous integration job regenerates it
-  and the client and fails on any difference.
+- The OpenAPI document generates to an ignored
+  file, never committed. A continuous integration
+  job regenerates it and the client and fails when
+  the client differs from the committed client.
 - Validation and error semantics match today: the
   same rules, the same messages, carried in a JSON
   error body with a stable code and a localized
@@ -509,10 +513,10 @@ sits in Q-7 because it changes the update model.
   localized error messages. No domain rule moves to
   the client.
 - **FR-003**: The OpenAPI document generates from
-  backend code to a committed file. The app client
-  generates from the document to committed code.
-  Continuous integration regenerates both and fails
-  on drift. No hand-written fetch wrapper or
+  backend code to an ignored file and is never
+  committed. The app client generates from the
+  document to committed code. Continuous integration
+  regenerates both and fails on client drift. No hand-written fetch wrapper or
   response type duplicates the generated client.
 - **FR-004**: The app covers the parity checklist in
   full before cutover, on the same page paths as
