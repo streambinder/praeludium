@@ -101,6 +101,11 @@ jobs:
       - run: npm run lint
       - run: npm test
       - run: npm run build
+      - name: Bundle budget, initial load at most 200 KB gzip
+        run: |
+          total=$(gzip -c dist/index.html dist/assets/index-*.js dist/assets/index-*.css | wc -c)
+          echo "initial gzip bytes: $total"
+          test "$total" -le 204800
 
   contract:
     needs: [lint]
@@ -176,7 +181,7 @@ jobs:
             docker.io/library/alpine:3.22 \
             nsenter -t 1 -m -u -i -n -p -- sh -euc '
               for attempt in $(seq 1 30); do
-                if curl -fsS -o /dev/null http://127.0.0.1:65530/diary; then
+                if curl -fsS -o /dev/null http://127.0.0.1:65530/diary && curl -fsS -o /dev/null http://127.0.0.1:65530/app/ && curl -fsS -o /dev/null http://127.0.0.1:65530/api/today; then
                   exit 0
                 fi
                 sleep 2

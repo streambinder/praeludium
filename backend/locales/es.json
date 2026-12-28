@@ -198,6 +198,8 @@
     "other": "%d grabaciones · %s"
   },
   "rec.unsupported": "La grabación no es compatible con este navegador.",
+  "rec.denied": "Permiso de micrófono denegado. Permítelo en los ajustes del navegador y vuelve a intentarlo.",
+  "rec.missing": "No se encontró ningún micrófono. Conecta uno y vuelve a intentarlo.",
   "resources.count": {
     "one": "%d recurso",
     "other": "%d recursos"

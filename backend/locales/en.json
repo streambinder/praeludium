@@ -198,6 +198,8 @@
     "other": "%d recordings · %s"
   },
   "rec.unsupported": "Recording is not supported in this browser.",
+  "rec.denied": "Microphone permission denied. Allow it in the browser settings, then try again.",
+  "rec.missing": "No microphone found. Connect one, then try again.",
   "resources.count": {
     "one": "%d resource",
     "other": "%d resources"

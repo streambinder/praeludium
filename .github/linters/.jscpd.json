@@ -8,7 +8,10 @@
     "**/.specify/integrations/**",
     "**/.specify/scripts/**",
     "**/.specify/templates/**",
-    "**/.specify/workflows/**"
+    "**/.specify/workflows/**",
+    "**/locales/**",
+    "app/src/client/**",
+    "backend/openapi.json"
   ],
   "absolute": true
 }
