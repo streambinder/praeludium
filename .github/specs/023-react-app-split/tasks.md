@@ -17,20 +17,20 @@
       tokens, bundled fonts, placeholder surface
 - [x] T005 Dockerfile, workflows, ignore files, and
       Dependabot on the new paths, app job in CI
-- [ ] T006 Full gate green: backend fmt, clippy,
+- [x] T006 Full gate green: backend fmt, clippy,
       test, coverage >= 90%, app typecheck, lint,
       test, build, Docker build, seeded smoke
-- [ ] T007 Push, branch CI green on the exact head,
+- [x] T007 Push, branch CI green on the exact head,
       one pull request, merge on the owner go-ahead,
       master run green, live verification
 
 ## Phase 2 - API beside HTML
 
-- [ ] T008 `api` module with one handler per
+- [x] T008 `api` module with one handler per
       inventory operation and shared validation
-- [ ] T009 utoipa OpenAPI document committed, Hey
+- [x] T009 utoipa OpenAPI document committed, Hey
       API client committed, drift check in CI
-- [ ] T010 Route tests per operation, coverage gate,
+- [x] T010 Route tests per operation, coverage gate,
       drift check proven on a deliberate change
 - [ ] T011 Pull request, merge on the owner
       go-ahead, live verification

@@ -1,0 +1,8 @@
+# The API sits behind the reverse proxy that enforces
+# authentication (cycle 023 FR-011), so the OpenAPI
+# document declares no security scheme. Response arrays
+# are unbounded by design on this single-user surface.
+skip-check:
+  - CKV_OPENAPI_4
+  - CKV_OPENAPI_5
+  - CKV_OPENAPI_21

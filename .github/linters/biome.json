@@ -7,7 +7,9 @@
       "!**/*.css",
       "!**/*.svg",
       "!**/templates",
-      "!**/.specify"
+      "!**/.specify",
+      "!**/src/client",
+      "!**/openapi.json"
     ]
   },
   "formatter": {
