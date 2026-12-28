@@ -9,9 +9,12 @@ with the recommendation on every open question
 Q-1 to Q-10. Phases 1 to 5 are complete: the app
 serves the root paths and the retire phase removed
 the templates, the authored CSS and JavaScript, the
-render module, and the unmounted HTML handlers. The
-fleet verdict on the other web surfaces stays open
-with the owner.
+render module, and the unmounted HTML handlers.
+Fleet verdict accepted on 2026-12-28: this stack is
+the fleet frontend standard for new surfaces and
+for migrations when a surface is touched, not an
+immediate migration plan. Decision record 0007
+holds the standard.
 
 **Input**: Split the repository into `./backend` and
 `./app`. Port the frontend to React with a REST
@@ -727,7 +730,12 @@ sits in Q-7 because it changes the update model.
   record 0007 supersedes 0005 for Praeludium and
   states the fleet question stays open until the
   owner verdict after cutover. Alternative: amend
-  0005 in place.
+  0005 in place. Owner verdict on 2026-12-28 after
+  live use: record 0007 is the fleet frontend
+  standard for new surfaces and for migrations when
+  a surface is touched, with no immediate migration
+  of Foedus or Vigor Cockpit, and record 0005 stands
+  superseded.
 - **Q-10**: Cutover gate. Recommendation: the owner
   walks the parity checklist on the parallel
   deployment, the daily user tries the parallel app

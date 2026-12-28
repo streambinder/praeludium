@@ -191,6 +191,8 @@ Accepted differences, named:
 - The backend locale catalogs remain, declared
   above. Moving every label to the app is a later
   decision, not part of the retire.
-- The fleet verdict stays with the owner. This
-  phase records the numbers; it does not decide
-  the other web surfaces.
+- The fleet verdict followed live use: accepted on
+  2026-12-28, this stack is the fleet frontend
+  standard for new surfaces and for migrations when
+  a surface is touched, not an immediate migration
+  plan. Decision record 0007 holds the standard.

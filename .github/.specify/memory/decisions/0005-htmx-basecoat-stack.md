@@ -2,10 +2,10 @@
 
 ## Status
 
-Proposed on 2026-12-27. Superseded for Praeludium
-by decision 0007 on 2026-12-28. The fleet standard
-question stays open until the owner verdict after
-the cycle 023 cutover.
+Proposed on 2026-12-27. Superseded by decision
+0007 on 2026-12-28: first for Praeludium, then as
+the fleet standard with the owner verdict of the
+same day, after live use of the cycle 023 pilot.
 
 ## Context and Problem Statement
 

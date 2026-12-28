@@ -57,9 +57,11 @@ change in this cycle.
 - Backend coverage at or above 90% lines. Frontend
   unit tests cover the timer store, the theme, the
   i18n helper, and the drag reorder logic.
-- Decision record 0007 supersedes 0005 for this
-  surface. The fleet question stays open until the
-  owner verdict after cutover.
+- Decision record 0007 supersedes 0005. Fleet
+  verdict accepted on 2026-12-28: this stack is the
+  fleet frontend standard for new surfaces and for
+  migrations when a surface is touched, not an
+  immediate migration plan.
 
 ## Phases
 

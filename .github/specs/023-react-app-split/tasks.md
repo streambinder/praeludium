@@ -73,5 +73,5 @@
       messages and domain display labels, and the
       catalogs now compile in with `include_str`.
 - [x] T022 Bundle and line report in parity.md,
-      specification converged. The fleet verdict stays
-      with the owner after live use.
+      specification converged. Fleet verdict accepted
+      on 2026-12-28 and recorded in decision 0007.

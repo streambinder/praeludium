@@ -3,14 +3,18 @@
 ## Status
 
 Accepted on 2026-12-28 with cycle 023. This record
-supersedes decision 0005 for Praeludium. All five
-phases are complete: the cutover serves the root
-paths and the retire phase removed the templates,
-the authored CSS and JavaScript, the render module,
-and the minijinja, rust-embed, and form_urlencoded
-direct dependencies. The fleet question stays open:
-the owner verdict on the other web surfaces comes
-after live use.
+supersedes decision 0005. All five phases are
+complete: the cutover serves the root paths and the
+retire phase removed the templates, the authored
+CSS and JavaScript, the render module, and the
+minijinja, rust-embed, and form_urlencoded direct
+dependencies. Fleet verdict accepted on 2026-12-28,
+after live use of the completed pilot: this stack
+is the fleet frontend standard for new surfaces and
+for migrations when a surface is touched. It is
+not an immediate migration plan: Foedus and Vigor
+Cockpit stay as they are until their own work
+touches them.
 
 ## Context and Problem Statement
 
@@ -75,18 +79,50 @@ generated (owner rule, 2026-12-28): the OpenAPI
 document and the generated client carry
 `linguist-generated` in `.gitattributes`, the
 client carries the generator header, and the drift
-check keeps regeneration the only write path. The cycle 021 asset
-rule, third-party assets from a network wherever
-possible, ends for this surface: a build-time
-framework bundles its assets, and the fonts bundle
-with the app, one origin, no third-party request at
-runtime.
+check keeps regeneration the only write path. The
+cycle 021 asset rule, third-party assets from a
+network wherever possible, ends for this surface: a
+build-time framework bundles its assets, and the
+fonts bundle with the app, one origin, no
+third-party request at runtime.
+
+Fleet standard, verdict of 2026-12-28. A fleet web
+surface splits into `backend/` and `app/`. The app
+is React with Vite, TypeScript, React Router,
+TanStack Query, and shadcn/ui on Radix with
+Tailwind CSS at build time. The backend exposes
+JSON REST and generates the OpenAPI document from
+its code. The app generates its client from the
+document. Both generated outputs stay committed and
+carry `linguist-generated` in `.gitattributes`, with
+do-not-edit headers where the generator supports
+them. Continuous integration regenerates both and
+fails on drift. React built-in or battle-tested
+community components and libraries cover every need
+they can cover. Custom code stays only where no
+proven equivalent exists, declared in the pull
+request. One Docker image carries the backend and
+the app build. The backend serves both on one
+origin. The standard applies to new surfaces and
+to a migration when its surface is touched. It
+does not schedule an immediate migration of the
+existing surfaces. Adoption, when it happens,
+follows the pilot pattern: build the app in
+parallel beside the live interface, cut over at
+parity, then purge the retired layer. No schema
+change rides the port, so the rollback is the
+previous image on the same data.
 
 ## Consequences
 
 - Positive: one component vocabulary for future
   React surfaces, typed calls end-to-end, charts
   and drag from maintained libraries.
+- Positive: a new surface, or Foedus and Vigor
+  Cockpit when touched, starts from a proven
+  pattern instead of a new comparison. Each
+  adoption still runs its own parallel, cutover,
+  and purge phases with its own parity checklist.
 - Positive: the port runs beside the live
   interface, the cutover flips only at full parity,
   and the rollback is the previous image on the
