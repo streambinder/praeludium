@@ -48,18 +48,25 @@ jobs:
           # cmd/ and internal/ it cannot run. The go job runs
           # golangci-lint on the whole module instead.
           VALIDATE_GO: false
+          # The app job runs biome and the TypeScript compiler on app/;
+          # super-linter eslint cannot resolve the app dependencies.
+          VALIDATE_TYPESCRIPT_ES: false
+          VALIDATE_TSX: false
           # templates/ holds the app templates, not standalone documents.
           # The .github/.specify/ subtrees and manifests are Spec Kit managed files:
           # the CLI tracks them by hash, so linting them fights every refresh.
           # .github/.specify/memory/ stays linted: the constitution and the decision
           # register are authored content. Spec files live in .github/specs/.
-          FILTER_REGEX_EXCLUDE: "templates/.*|\\.specify/(commands|templates|scripts|workflows|integrations)/.*|\\.specify/[^/]+\\.json"
+          FILTER_REGEX_EXCLUDE: "backend/templates/.*|app/node_modules/.*|app/dist/.*|app/package-lock.json|\\.specify/(commands|templates|scripts|workflows|integrations)/.*|\\.specify/[^/]+\\.json"
           SAVE_SUPER_LINTER_OUTPUT: false
           MULTI_STATUS: false
           LOG_LEVEL: WARN
   rust:
     needs: [lint]
     runs-on: ubuntu-24.04-arm
+    defaults:
+      run:
+        working-directory: backend
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -74,8 +81,29 @@ jobs:
           cargo install cargo-llvm-cov --locked
           cargo llvm-cov --locked --fail-under-lines 90
       - run: cargo build --release --locked
+  app:
+    needs: [lint]
+    runs-on: ubuntu-24.04-arm
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npm test
+      - run: npm run build
+
   docker:
-    needs: [rust]
+    needs: [rust, app]
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/master'
     runs-on: ubuntu-24.04-arm
     permissions:

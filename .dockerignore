@@ -3,3 +3,6 @@
 .gitignore
 *.md
 LICENSE
+app/node_modules/
+app/dist/
+backend/target/

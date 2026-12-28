@@ -1,0 +1,64 @@
+# Tasks: React App Split and Interface Redesign
+
+**Feature Branch**: `feat/react-app-split`
+
+**Spec**: `.github/specs/023-react-app-split/spec.md`
+(Status: Ratified 2026-12-28)
+
+## Phase 1 - Split
+
+- [x] T001 Spec with investigation, inventory, and
+      ratified questions Q-1 to Q-10
+- [x] T002 Plan, tasks, and decision record 0007
+- [x] T003 Move the crate to `backend/` with
+      `git mv`, history preserved
+- [x] T004 Scaffold `app/`: React, Vite, TypeScript,
+      Tailwind, shadcn/ui base, palette and font
+      tokens, bundled fonts, placeholder surface
+- [x] T005 Dockerfile, workflows, ignore files, and
+      Dependabot on the new paths, app job in CI
+- [ ] T006 Full gate green: backend fmt, clippy,
+      test, coverage >= 90%, app typecheck, lint,
+      test, build, Docker build, seeded smoke
+- [ ] T007 Push, branch CI green on the exact head,
+      one pull request, merge on the owner go-ahead,
+      master run green, live verification
+
+## Phase 2 - API beside HTML
+
+- [ ] T008 `api` module with one handler per
+      inventory operation and shared validation
+- [ ] T009 utoipa OpenAPI document committed, Hey
+      API client committed, drift check in CI
+- [ ] T010 Route tests per operation, coverage gate,
+      drift check proven on a deliberate change
+- [ ] T011 Pull request, merge on the owner
+      go-ahead, live verification
+
+## Phase 3 - App in parallel
+
+- [ ] T012 Shell, router, theme, i18n catalogs and
+      helper, generated client wiring
+- [ ] T013 Today surface: strip, plan, timer store,
+      recorder, baseline, availability
+- [ ] T014 Pieces, auditions, detail, drag reorder
+- [ ] T015 Mock setup and run, diary, settings
+- [ ] T016 Parity checklist per surface, bundle
+      budget, overflow and contrast gates
+- [ ] T017 Pull requests per surface, owner walk on
+      the parallel deployment
+
+## Phase 4 - Cutover
+
+- [ ] T018 Daily-user trial on the parallel app
+- [ ] T019 App on the root paths, legacy GET
+      redirects kept, POST forwards dropped
+- [ ] T020 Live verification: checklist, share link,
+      manifest, timer across the flip, answer check
+
+## Phase 5 - Retire
+
+- [ ] T021 Remove templates, htmx, Basecoat, authored
+      CSS and JavaScript, render module
+- [ ] T022 Bundle and line report, specification
+      converged, fleet verdict to the owner
