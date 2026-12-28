@@ -32,20 +32,20 @@
       API client committed, drift check in CI
 - [x] T010 Route tests per operation, coverage gate,
       drift check proven on a deliberate change
-- [ ] T011 Pull request, merge on the owner
+- [x] T011 Pull request, merge on the owner
       go-ahead, live verification
 
 ## Phase 3 - App in parallel
 
-- [ ] T012 Shell, router, theme, i18n catalogs and
+- [x] T012 Shell, router, theme, i18n catalogs and
       helper, generated client wiring
-- [ ] T013 Today surface: strip, plan, timer store,
+- [x] T013 Today surface: strip, plan, timer store,
       recorder, baseline, availability
-- [ ] T014 Pieces, auditions, detail, drag reorder
-- [ ] T015 Mock setup and run, diary, settings
-- [ ] T016 Parity checklist per surface, bundle
+- [x] T014 Pieces, auditions, detail, drag reorder
+- [x] T015 Mock setup and run, diary, settings
+- [x] T016 Parity checklist per surface, bundle
       budget, overflow and contrast gates
-- [ ] T017 Pull requests per surface, owner walk on
+- [ ] T017 Pull request for the phase, owner walk on
       the parallel deployment
 
 ## Phase 4 - Cutover

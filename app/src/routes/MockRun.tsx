@@ -1,0 +1,368 @@
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
+import { Link, useNavigate, useParams } from "react-router";
+
+import {
+  deleteMockHandlerMutation,
+  getMockOptions,
+  getMockQueryKey,
+  postMockRateMutation,
+  postMockSkipMutation,
+} from "@/client/@tanstack/react-query.gen";
+import type { MockItem, MockRun as MockRunData } from "@/client/types.gen";
+import { Recorder } from "@/components/recorder";
+import {
+  errorMessage,
+  PageHead,
+  QueryState,
+  useLang,
+} from "@/components/shared";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Input, Label, Progress } from "@/components/ui/input";
+import { fmtDate, fmtNum, t } from "@/lib/i18n";
+
+function ItemMeta({ item }: { item: MockItem }) {
+  return (
+    <>
+      {item.movement ? (
+        <p className="text-sm text-muted-foreground">{item.movement}</p>
+      ) : null}
+      {item.segmentLabels.length > 0 ? (
+        <p className="text-sm text-muted-foreground">
+          {t("segment.parts")}: {item.segmentLabels.join(", ")}
+        </p>
+      ) : null}
+      {item.linkNote ? (
+        <p className="text-sm text-muted-foreground">
+          {t("field.note")}: {item.linkNote}
+        </p>
+      ) : null}
+    </>
+  );
+}
+
+function RateForm({
+  item,
+  lastStep,
+  pending,
+  onRate,
+}: {
+  item: MockItem;
+  lastStep: boolean;
+  pending: boolean;
+  onRate: (confidence: number, note: string) => void;
+}) {
+  const [confidence, setConfidence] = useState(3);
+  const [note, setNote] = useState("");
+  return (
+    <form
+      className="space-y-5"
+      onSubmit={(event) => {
+        event.preventDefault();
+        onRate(confidence, note);
+      }}
+    >
+      <div className="space-y-2">
+        <div className="flex items-center justify-between gap-3">
+          <Label htmlFor={`mock-confidence-${item.id}`}>{t("mock.rate")}</Label>
+          <output
+            htmlFor={`mock-confidence-${item.id}`}
+            className="font-display text-2xl font-semibold tabular-nums"
+          >
+            {confidence}
+          </output>
+        </div>
+        <input
+          id={`mock-confidence-${item.id}`}
+          type="range"
+          min={1}
+          max={5}
+          step={1}
+          value={confidence}
+          onChange={(event) => setConfidence(Number(event.target.value))}
+          className="h-11 w-full accent-[var(--primary)]"
+        />
+        <div
+          aria-hidden="true"
+          className="flex justify-between text-xs text-muted-foreground tabular-nums"
+        >
+          <span>1</span>
+          <span>2</span>
+          <span>3</span>
+          <span>4</span>
+          <span>5</span>
+        </div>
+      </div>
+      <div className="space-y-2">
+        <Label htmlFor={`mock-note-${item.id}`}>{t("field.note")}</Label>
+        <Input
+          id={`mock-note-${item.id}`}
+          type="text"
+          value={note}
+          onChange={(event) => setNote(event.target.value)}
+        />
+      </div>
+      <Button
+        type="submit"
+        disabled={pending}
+        className="min-h-11 w-full sm:w-auto"
+      >
+        {lastStep ? t("mock.finish") : t("mock.next")}
+      </Button>
+    </form>
+  );
+}
+
+export default function MockRun() {
+  useLang();
+  const { id: idParam, mockId: mockIdParam } = useParams();
+  const auditionId = Number(idParam);
+  const mockId = Number(mockIdParam);
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  const query = useQuery(getMockOptions({ path: { mockID: mockId } }));
+
+  const store = (data: MockRunData) => {
+    queryClient.setQueryData(
+      getMockQueryKey({ path: { mockID: mockId } }),
+      data,
+    );
+  };
+  const rate = useMutation({ ...postMockRateMutation(), onSuccess: store });
+  const skip = useMutation({ ...postMockSkipMutation(), onSuccess: store });
+  const remove = useMutation({
+    ...deleteMockHandlerMutation(),
+    onSuccess: () => navigate(`/auditions/${auditionId}`),
+  });
+
+  if (query.isPending || query.error) {
+    return <QueryState isPending={query.isPending} error={query.error} />;
+  }
+  const data = query.data;
+  const { audition, mock, current, past } = data;
+  const total = mock.items.length - mock.skipped;
+  const progress = total > 0 ? (mock.rated / total) * 100 : 100;
+  const mutationError = rate.error ?? skip.error ?? remove.error;
+  const recordingsByItem = new Map(
+    data.itemRecordings.map((group) => [group.mockItemId, group.recordings]),
+  );
+  const skipItem = (itemId: number) =>
+    skip.mutate({ path: { mockID: mockId }, body: { itemId } });
+
+  return (
+    <div className="mx-auto w-full max-w-3xl space-y-5">
+      <PageHead
+        overline="mock.title"
+        title={audition.name}
+        subtitle={[
+          fmtDate(mock.date),
+          mock.roundName,
+          t("mock.progress", mock.rated, total),
+          mock.skipped > 0 ? t("mock.skipped_count", mock.skipped) : "",
+        ]
+          .filter(Boolean)
+          .join(" · ")}
+      />
+      <Progress
+        value={progress}
+        aria-label={t("mock.progress", mock.rated, total)}
+      />
+      {mutationError ? (
+        <div
+          role="alert"
+          className="rounded-md border border-destructive/40 bg-card p-3 text-sm"
+        >
+          {errorMessage(mutationError)}
+        </div>
+      ) : null}
+
+      {current ? (
+        <>
+          <Card>
+            <CardHeader>
+              <div className="flex flex-wrap items-start justify-between gap-2">
+                <CardTitle className="min-w-0 break-words">
+                  {current.position}. {current.title}
+                </CardTitle>
+                {current.optional ? (
+                  <Badge variant="secondary">{t("link.optional")}</Badge>
+                ) : null}
+              </div>
+              <ItemMeta item={current} />
+            </CardHeader>
+            <CardContent className="space-y-5">
+              {mock.recordTake ? (
+                <Recorder
+                  key={current.id}
+                  pieceId={current.pieceId}
+                  takenOn={data.recorderDate}
+                  mockItemId={current.id}
+                  onUploaded={() => {
+                    void queryClient.invalidateQueries({
+                      queryKey: getMockQueryKey({
+                        path: { mockID: mockId },
+                      }),
+                    });
+                  }}
+                />
+              ) : null}
+              <RateForm
+                key={current.id}
+                item={current}
+                lastStep={data.lastStep}
+                pending={rate.isPending}
+                onRate={(confidence, note) =>
+                  rate.mutate({
+                    path: { mockID: mockId },
+                    body: { itemId: current.id, confidence, note },
+                  })
+                }
+              />
+              <Button
+                type="button"
+                variant="secondary"
+                disabled={skip.isPending}
+                onClick={() => skipItem(current.id)}
+                className="min-h-11 w-full sm:w-auto"
+              >
+                {t("mock.skip")}
+              </Button>
+            </CardContent>
+          </Card>
+
+          {past.length > 0 ? (
+            <Card>
+              <CardHeader>
+                <div className="flex items-center justify-between gap-3">
+                  <CardTitle>{t("mock.played")}</CardTitle>
+                  <span className="text-sm text-muted-foreground">
+                    {past.length}
+                  </span>
+                </div>
+              </CardHeader>
+              <CardContent className="space-y-3">
+                {past.map((item) => (
+                  <div
+                    key={item.id}
+                    className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b pb-3 last:border-b-0 last:pb-0"
+                  >
+                    <span className="min-w-0 flex-1 break-words text-sm font-medium">
+                      {item.position}. {item.title}
+                      {item.movement ? ` · ${item.movement}` : ""}
+                    </span>
+                    {item.optional ? (
+                      <Badge variant="secondary">{t("link.optional")}</Badge>
+                    ) : null}
+                    {item.note ? (
+                      <span className="w-full text-sm text-muted-foreground sm:w-auto">
+                        {item.note}
+                      </span>
+                    ) : null}
+                    {item.skipped ? (
+                      <Badge variant="muted">{t("mock.skipped")}</Badge>
+                    ) : (
+                      <>
+                        <Badge>{t("session.security", item.confidence)}</Badge>
+                        <Button
+                          type="button"
+                          variant="secondary"
+                          size="sm"
+                          disabled={skip.isPending}
+                          onClick={() => skipItem(item.id)}
+                        >
+                          {t("mock.skip")}
+                        </Button>
+                      </>
+                    )}
+                  </div>
+                ))}
+              </CardContent>
+            </Card>
+          ) : null}
+        </>
+      ) : (
+        <Card>
+          <CardHeader>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <CardTitle>{t("mock.done")}</CardTitle>
+              <span className="text-sm text-muted-foreground">
+                {t("mock.mean", fmtNum(data.mean))}/5
+              </span>
+            </div>
+          </CardHeader>
+          <CardContent className="space-y-3">
+            {mock.items.map((item) => (
+              <article
+                key={item.id}
+                className="space-y-2 rounded-lg border p-4"
+              >
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <strong className="min-w-0 break-words">
+                    {item.position}.{" "}
+                    <Link
+                      className="underline-offset-4 hover:underline"
+                      to={`/diary/piece/${item.pieceId}`}
+                    >
+                      {item.title}
+                    </Link>
+                  </strong>
+                  {item.skipped ? (
+                    <Badge variant="muted">{t("mock.skipped")}</Badge>
+                  ) : (
+                    <Badge>{t("session.security", item.confidence)}</Badge>
+                  )}
+                </div>
+                <ItemMeta item={item} />
+                {item.note ? (
+                  <p className="text-sm text-muted-foreground">{item.note}</p>
+                ) : null}
+                {(recordingsByItem.get(item.id) ?? []).map((recording) => (
+                  // biome-ignore lint/a11y/useMediaCaption: a user take has no caption track
+                  <audio
+                    key={recording.id}
+                    controls
+                    preload="none"
+                    src={`/api/recordings/${recording.id}/audio`}
+                    className="w-full max-w-full"
+                  />
+                ))}
+                {!item.skipped ? (
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    disabled={skip.isPending}
+                    onClick={() => skipItem(item.id)}
+                  >
+                    {t("mock.mark_skipped")}
+                  </Button>
+                ) : null}
+              </article>
+            ))}
+          </CardContent>
+        </Card>
+      )}
+
+      <div className="flex flex-wrap gap-2">
+        <Button asChild variant="secondary" className="min-h-11">
+          <Link to={`/auditions/${auditionId}`}>← {t("detail.back_to")}</Link>
+        </Button>
+        <Button
+          type="button"
+          variant="outline"
+          disabled={remove.isPending}
+          className="min-h-11"
+          onClick={() => {
+            if (window.confirm(t("mock.delete"))) {
+              remove.mutate({ path: { mockID: mockId } });
+            }
+          }}
+        >
+          {t("mock.delete")}
+        </Button>
+      </div>
+    </div>
+  );
+}

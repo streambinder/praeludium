@@ -4993,6 +4993,92 @@ pub async fn handle_static(Path(path): Path<String>) -> Response {
         .unwrap()
 }
 
+/// Directory holding the React app build, served in parallel
+/// under /app/ until the cutover phase. The image carries the
+/// build at /app-dist; local runs point the variable at app/dist.
+pub fn app_dir() -> std::path::PathBuf {
+    let dir = std::env::var("PRAELUDIUM_APP_DIR").unwrap_or_default();
+    if dir.is_empty() {
+        std::path::PathBuf::from("/app-dist")
+    } else {
+        std::path::PathBuf::from(dir)
+    }
+}
+
+/// Resolve one /app/ path inside the build directory. Client
+/// routes fall back to the entry document; missing assets and
+/// traversal attempts resolve to nothing.
+pub fn app_file(dir: &std::path::Path, path: &str) -> Option<std::path::PathBuf> {
+    let clean = path.trim_matches('/');
+    if clean.split('/').any(|part| part == ".." || part == ".") {
+        return None;
+    }
+    let candidate = if clean.is_empty() {
+        dir.join("index.html")
+    } else {
+        dir.join(clean)
+    };
+    if candidate.is_file() {
+        return Some(candidate);
+    }
+    let last = clean.rsplit('/').next().unwrap_or("");
+    if last.contains('.') {
+        return None;
+    }
+    let index = dir.join("index.html");
+    if index.is_file() { Some(index) } else { None }
+}
+
+pub fn app_content_type(path: &std::path::Path) -> &'static str {
+    match path.extension().and_then(|e| e.to_str()) {
+        Some("html") => "text/html; charset=utf-8",
+        Some("css") => "text/css; charset=utf-8",
+        Some("js") => "text/javascript; charset=utf-8",
+        Some("json") => "application/json",
+        Some("svg") => "image/svg+xml",
+        Some("png") => "image/png",
+        Some("ico") => "image/x-icon",
+        Some("webmanifest") => "application/manifest+json",
+        Some("woff2") => "font/woff2",
+        Some("woff") => "font/woff",
+        _ => "application/octet-stream",
+    }
+}
+
+pub async fn handle_app_root() -> Response {
+    handle_app_path("").await
+}
+
+pub async fn handle_app(Path(path): Path<String>) -> Response {
+    handle_app_path(&path).await
+}
+
+async fn handle_app_path(path: &str) -> Response {
+    let Some(file) = app_file(&app_dir(), path) else {
+        return not_found();
+    };
+    let Ok(bytes) = std::fs::read(&file) else {
+        return not_found();
+    };
+    let immutable = file
+        .parent()
+        .and_then(|p| p.file_name())
+        .is_some_and(|name| name == "assets");
+    Response::builder()
+        .status(StatusCode::OK)
+        .header(header::CONTENT_TYPE, app_content_type(&file))
+        .header(
+            header::CACHE_CONTROL,
+            if immutable {
+                "public, max-age=31536000, immutable"
+            } else {
+                "no-cache"
+            },
+        )
+        .body(Body::from(bytes))
+        .unwrap()
+}
+
 // ---------- router ----------
 
 /// Substitute the {param} placeholders of a redirect target with
@@ -5042,6 +5128,9 @@ pub fn router(app: Shared) -> axum::Router {
     use axum::routing::{get, post};
     let mut r = axum::Router::new()
         .route("/static/{*path}", get(handle_static))
+        .route("/app", get(handle_app_root))
+        .route("/app/", get(handle_app_root))
+        .route("/app/{*path}", get(handle_app))
         .route("/", get(handle_today))
         .route("/availability", post(handle_add_availability))
         .route("/availability/delete", post(handle_del_availability))
@@ -5135,6 +5224,28 @@ pub fn router(app: Shared) -> axum::Router {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn app_file_resolution() {
+        let dir = std::env::temp_dir().join(format!("praeludium-app-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("assets")).unwrap();
+        std::fs::write(dir.join("index.html"), "entry").unwrap();
+        std::fs::write(dir.join("assets/index-abc.js"), "js").unwrap();
+        assert_eq!(app_file(&dir, ""), Some(dir.join("index.html")));
+        assert_eq!(
+            app_file(&dir, "assets/index-abc.js"),
+            Some(dir.join("assets/index-abc.js"))
+        );
+        assert_eq!(app_file(&dir, "auditions/3"), Some(dir.join("index.html")));
+        assert_eq!(app_file(&dir, "assets/missing.js"), None);
+        assert_eq!(app_file(&dir, "../secret"), None);
+        assert_eq!(
+            app_content_type(&dir.join("index.html")),
+            "text/html; charset=utf-8"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn hhmm_parsing_bounds() {

@@ -3,7 +3,32 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Praeludium</title>
+    <meta name="theme-color" content="#6e4522" />
+    <link rel="icon" href="/app/favicon.svg" type="image/svg+xml" />
+    <link
+      rel="manifest"
+      href="/app/manifest.webmanifest"
+      crossorigin="use-credentials"
+    />
+    <title>præludium</title>
+    <script>
+      (() => {
+        try {
+          const stored = localStorage.getItem("praeludium-theme");
+          const state =
+            stored === "light" || stored === "dark" ? stored : "system";
+          const dark =
+            state === "dark" ||
+            (state === "system" &&
+              window.matchMedia("(prefers-color-scheme: dark)").matches);
+          document.documentElement.classList.toggle("dark", dark);
+          document.documentElement.dataset.themeState = state;
+          document
+            .querySelector('meta[name="theme-color"]')
+            .setAttribute("content", dark ? "#171008" : "#6e4522");
+        } catch {}
+      })();
+    </script>
   </head>
   <body>
     <div id="root"></div>

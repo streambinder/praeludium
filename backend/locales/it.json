@@ -198,6 +198,8 @@
     "other": "%d registrazioni · %s"
   },
   "rec.unsupported": "La registrazione non è supportata in questo browser.",
+  "rec.denied": "Permesso microfono negato. Consenti l'accesso nelle impostazioni del browser, poi riprova.",
+  "rec.missing": "Nessun microfono trovato. Collegane uno, poi riprova.",
   "resources.count": {
     "one": "%d risorsa",
     "other": "%d risorse"

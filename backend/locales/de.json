@@ -198,6 +198,8 @@
     "other": "%d Aufnahmen · %s"
   },
   "rec.unsupported": "Aufnahme wird in diesem Browser nicht unterstützt.",
+  "rec.denied": "Mikrofonzugriff verweigert. Erlaube ihn in den Browsereinstellungen und versuche es erneut.",
+  "rec.missing": "Kein Mikrofon gefunden. Schließe eines an und versuche es erneut.",
   "resources.count": {
     "one": "%d Ressource",
     "other": "%d Ressourcen"

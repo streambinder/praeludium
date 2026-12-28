@@ -1,0 +1,474 @@
+import { useQuery } from "@tanstack/react-query";
+import { useState } from "react";
+import { Link, useSearchParams } from "react-router";
+
+import { getDiaryOptions } from "@/client/@tanstack/react-query.gen";
+import type { PrepTile, StatRow } from "@/client/types.gen";
+import { BarChart, LineChart } from "@/components/charts";
+import { Empty, PageHead, QueryState, useLang } from "@/components/shared";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Progress } from "@/components/ui/input";
+import { fmtDate, fmtNum, t, tn } from "@/lib/i18n";
+import { cn } from "@/lib/utils";
+
+const LEVEL_COLORS = ["#ede9dc", "#dfe6cf", "#b7cda2", "#7ea26d", "#4c6b43"];
+
+export function prepColor(level: number): string {
+  return LEVEL_COLORS[Math.max(0, Math.min(4, level))];
+}
+
+export function dur(minutes: number): string {
+  if (minutes < 60) return `${minutes}m`;
+  return `${Math.floor(minutes / 60)}:${String(minutes % 60).padStart(2, "0")}h`;
+}
+
+function PrepDot({ level, prep }: { level: number; prep: number }) {
+  return (
+    <span
+      role="img"
+      title={t("prep.label", Math.round(prep * 100))}
+      aria-label={t("prep.label", Math.round(prep * 100))}
+      className="inline-block h-2.5 w-2.5 shrink-0 rounded-full ring-1 ring-black/20"
+      style={{ backgroundColor: prepColor(level) }}
+    />
+  );
+}
+
+function PrepMap({
+  tiles,
+  className,
+}: {
+  tiles: PrepTile[];
+  className?: string;
+}) {
+  const [active, setActive] = useState<string | null>(null);
+  return (
+    <div
+      className={cn(
+        "relative w-full overflow-hidden rounded-lg border bg-card",
+        className,
+      )}
+      role="img"
+      aria-label={t("prepmap.aria_all")}
+      onMouseLeave={() => setActive(null)}
+    >
+      {active ? (
+        <div
+          role="status"
+          className="pointer-events-none absolute top-2 left-2 z-10 max-w-[calc(100%-1rem)] rounded-md bg-foreground px-3 py-1.5 text-xs font-semibold text-background shadow-lg"
+        >
+          {active}
+        </div>
+      ) : null}
+      {tiles.map((tile) => {
+        const tooltip = [
+          tile.label,
+          t("prep.label", Math.round(tile.prep * 100)),
+          tile.rated ? t("prepmap.tile_conf", fmtNum(tile.avgConf)) : "",
+          t("prepmap.tile_difficulty", tile.difficulty),
+        ]
+          .filter(Boolean)
+          .join(" · ");
+        return (
+          <Link
+            key={tile.pieceId}
+            to={`/diary/piece/${tile.pieceId}`}
+            aria-label={tooltip}
+            title={tooltip}
+            onMouseEnter={() => setActive(tooltip)}
+            onFocus={() => setActive(tooltip)}
+            onTouchStart={() => setActive(tooltip)}
+            className="absolute flex flex-col items-center justify-center gap-1 overflow-hidden rounded-[3px] p-1 text-center transition hover:brightness-95 focus-visible:z-10 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+            style={{
+              left: `calc(${tile.x}% + 3px)`,
+              top: `calc(${tile.y}% + 3px)`,
+              width: `calc(${tile.w}% - 6px)`,
+              height: `calc(${tile.h}% - 6px)`,
+              backgroundColor: prepColor(tile.level),
+              color: tile.level >= 4 ? "#fffdf8" : "#211c15",
+            }}
+          >
+            <span className="max-w-full text-[10px] leading-tight font-medium break-words sm:text-xs">
+              {tile.label}
+            </span>
+            {tile.optional || tile.hidden > 0 ? (
+              <span className="flex max-w-full flex-wrap justify-center gap-1">
+                {tile.optional ? (
+                  <span className="rounded-full bg-white/80 px-1.5 py-px text-[9px] font-semibold text-[#5a3d1e]">
+                    {t("link.optional")}
+                  </span>
+                ) : null}
+                {tile.hidden > 0 ? (
+                  <span className="rounded-full bg-white/80 px-1.5 py-px text-[9px] font-semibold text-[#5a3d1e]">
+                    {t("prepmap.hidden", tile.hidden)}
+                  </span>
+                ) : null}
+              </span>
+            ) : null}
+          </Link>
+        );
+      })}
+    </div>
+  );
+}
+
+function StatRows({ rows }: { rows: StatRow[] }) {
+  return (
+    <div className="space-y-3">
+      {rows.map((row) => (
+        <div
+          key={row.name}
+          className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 sm:grid-cols-[minmax(0,12rem)_minmax(0,1fr)_auto]"
+        >
+          <span
+            className="min-w-0 truncate text-sm font-medium"
+            title={row.name}
+          >
+            {row.name}
+          </span>
+          <span className="text-sm text-muted-foreground tabular-nums sm:order-3">
+            {row.val}
+          </span>
+          <Progress
+            value={row.pct}
+            className="col-span-2 sm:order-2 sm:col-span-1"
+          />
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function StatCard({
+  title,
+  note,
+  meta,
+  children,
+}: {
+  title: string;
+  note: string;
+  meta?: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <Card>
+      <CardHeader>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <CardTitle>{title}</CardTitle>
+          {meta ? (
+            <span className="text-sm text-muted-foreground">{meta}</span>
+          ) : null}
+        </div>
+        <p className="text-sm text-muted-foreground">{note}</p>
+      </CardHeader>
+      <CardContent>{children}</CardContent>
+    </Card>
+  );
+}
+
+export default function Diary() {
+  useLang();
+  const [params] = useSearchParams();
+  const selectedRaw = params.get("c") ?? "";
+  const selected = selectedRaw
+    .split(",")
+    .map(Number)
+    .filter((n) => Number.isInteger(n) && n > 0);
+  const page = Math.max(1, Number(params.get("page")) || 1);
+  const query = useQuery(
+    getDiaryOptions({
+      query: { c: selectedRaw || undefined, page },
+    }),
+  );
+
+  if (query.isPending || query.error) {
+    return <QueryState isPending={query.isPending} error={query.error} />;
+  }
+  const data = query.data;
+  const stats = data.stats;
+  const hasStats =
+    stats.distPieces > 0 ||
+    stats.weeks.length > 0 ||
+    stats.auditions.length > 0 ||
+    stats.coverage.length > 0 ||
+    stats.confWeeks.length > 0 ||
+    stats.weekCounts.length > 0;
+  const diaryHref = (ids: number[], targetPage = 1) => {
+    const next = new URLSearchParams();
+    if (ids.length > 0) next.set("c", [...ids].sort((a, b) => a - b).join(","));
+    if (targetPage > 1) next.set("page", String(targetPage));
+    const qs = next.toString();
+    return qs ? `/diary?${qs}` : "/diary";
+  };
+
+  return (
+    <div className="space-y-6">
+      <PageHead
+        overline="diary.overline"
+        title={t("nav.diary")}
+        subtitle={t("diary.subtitle")}
+      />
+
+      {data.chips.length > 0 ? (
+        <div className="flex flex-wrap gap-2">
+          <Link to="/diary">
+            <Badge variant={selected.length === 0 ? "default" : "outline"}>
+              {t("diary.all")}
+            </Badge>
+          </Link>
+          {data.chips.map((chip) => {
+            const next = chip.selected
+              ? selected.filter((id) => id !== chip.id)
+              : [...selected, chip.id];
+            return (
+              <Link key={chip.id} to={diaryHref(next)}>
+                <Badge
+                  variant={chip.selected ? "default" : "outline"}
+                  className={cn(
+                    "gap-1.5",
+                    chip.past && !chip.selected && "opacity-60",
+                  )}
+                >
+                  <span className="max-w-48 truncate">{chip.name}</span>
+                  <PrepDot level={chip.level} prep={chip.prep} />
+                </Badge>
+              </Link>
+            );
+          })}
+        </div>
+      ) : null}
+
+      {data.prepMap.length > 0 ? (
+        <section className="space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="font-display text-2xl font-semibold">
+              {t("prepmap.title")}
+            </h2>
+            <span className="text-sm text-muted-foreground">
+              {tn("prepmap.meta", data.prepMap.length)}
+            </span>
+          </div>
+          <PrepMap
+            tiles={data.prepMapMobile}
+            className="aspect-[4/5] sm:hidden"
+          />
+          <PrepMap
+            tiles={data.prepMap}
+            className="hidden aspect-[16/8] sm:block"
+          />
+          <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+            <span className="flex gap-1" aria-hidden="true">
+              {LEVEL_COLORS.map((color) => (
+                <span
+                  key={color}
+                  className="h-3.5 w-3.5 rounded"
+                  style={{ backgroundColor: color }}
+                />
+              ))}
+            </span>
+            <span>
+              {t("prepmap.legend_diary")}
+              <Link className="underline underline-offset-4" to="/pieces">
+                {t("nav.pieces")}
+              </Link>
+            </span>
+          </div>
+        </section>
+      ) : data.filtered ? (
+        <Empty>{t("diary.no_pieces_filter")}</Empty>
+      ) : null}
+
+      {hasStats ? (
+        <section className="space-y-4">
+          <h2 className="font-display text-2xl font-semibold">
+            {t("stats.title")}
+          </h2>
+          {stats.distPieces > 0 ? (
+            <StatCard
+              title={t("stats.dist_title")}
+              note={t("stats.dist_note")}
+              meta={tn("pieces.count", stats.distPieces)}
+            >
+              <BarChart
+                ariaLabel={t("stats.dist_title")}
+                showValues
+                data={stats.dist.map((band) => ({
+                  label: band.label,
+                  value: band.count,
+                  tooltip: `${band.count} · ${band.label}`,
+                }))}
+              />
+            </StatCard>
+          ) : null}
+          {stats.weeks.length > 0 ? (
+            <StatCard
+              title={t("stats.hours_title")}
+              note={t("stats.hours_note")}
+            >
+              <LineChart
+                ariaLabel={t("stats.hours_title")}
+                formatValue={(v) => fmtNum(v)}
+                series={[
+                  {
+                    name: t("stats.mean"),
+                    points: stats.weeks.map((week) => ({
+                      label: fmtDate(week.monday),
+                      value: week.mean,
+                      tooltip: `${t("stats.week_tip", fmtDate(week.monday))} — ${t("stats.mean")} ${fmtNum(week.mean)}h`,
+                    })),
+                  },
+                  {
+                    name: t("stats.p95"),
+                    dashed: true,
+                    points: stats.weeks.map((week) => ({
+                      label: fmtDate(week.monday),
+                      value: week.p95,
+                      tooltip: `${t("stats.week_tip", fmtDate(week.monday))} — ${t("stats.p95")} ${fmtNum(week.p95)}h`,
+                    })),
+                  },
+                  {
+                    name: t("stats.p05"),
+                    dashed: true,
+                    points: stats.weeks.map((week) => ({
+                      label: fmtDate(week.monday),
+                      value: week.p05,
+                      tooltip: `${t("stats.week_tip", fmtDate(week.monday))} — ${t("stats.p05")} ${fmtNum(week.p05)}h`,
+                    })),
+                  },
+                ]}
+              />
+              <div className="mt-2 flex flex-wrap gap-4 text-xs text-muted-foreground">
+                <span>{t("stats.mean")}</span>
+                <span>{t("stats.p95")}</span>
+                <span>{t("stats.p05")}</span>
+              </div>
+            </StatCard>
+          ) : null}
+          {stats.auditions.length > 0 ? (
+            <StatCard title={t("stats.aud_title")} note={t("stats.aud_note")}>
+              <StatRows rows={stats.auditions} />
+            </StatCard>
+          ) : null}
+          {stats.coverage.length > 0 ? (
+            <StatCard title={t("stats.cov_title")} note={t("stats.cov_note")}>
+              <StatRows rows={stats.coverage} />
+            </StatCard>
+          ) : null}
+          {stats.confWeeks.length > 0 ? (
+            <StatCard title={t("stats.conf_title")} note={t("stats.conf_note")}>
+              <LineChart
+                ariaLabel={t("stats.conf_title")}
+                formatValue={(v) => fmtNum(v)}
+                minValue={0}
+                maxValue={5}
+                series={[
+                  {
+                    points: stats.confWeeks.map((week) => ({
+                      label: fmtDate(week.monday),
+                      value: week.mean,
+                      tooltip: `${t("stats.week_tip", fmtDate(week.monday))} — ${t("stats.conf_title")} ${fmtNum(week.mean)}/5`,
+                    })),
+                  },
+                ]}
+              />
+            </StatCard>
+          ) : null}
+          {stats.weekCounts.length > 0 ? (
+            <StatCard
+              title={t("stats.const_title")}
+              note={t("stats.const_note")}
+              meta={tn("stats.streak", stats.streak)}
+            >
+              <BarChart
+                ariaLabel={t("stats.const_title")}
+                maxValue={7}
+                data={stats.weekCounts.map((week) => ({
+                  label: fmtDate(week.monday),
+                  value: week.days,
+                  tooltip: `${t("stats.week_tip", fmtDate(week.monday))} · ${week.days}`,
+                }))}
+              />
+            </StatCard>
+          ) : null}
+        </section>
+      ) : null}
+
+      <section className="space-y-3">
+        {data.days.length === 0 ? (
+          <Empty>{t("diary.no_days")}</Empty>
+        ) : (
+          data.days.map((day) => (
+            <Link
+              key={day.date}
+              to={`/diary/day/${day.date}`}
+              className="block"
+            >
+              <Card className="transition hover:bg-secondary/50">
+                <CardContent className="flex flex-wrap items-center gap-2 pt-5">
+                  <span
+                    aria-hidden="true"
+                    className="h-2.5 w-2.5 shrink-0 rounded-full bg-primary"
+                  />
+                  <span className="min-w-0 flex-1 font-medium">
+                    {fmtDate(day.date)}
+                  </span>
+                  {day.minutes > 0 ? (
+                    <>
+                      <Badge variant="secondary">{dur(day.minutes)}</Badge>
+                      <Badge variant="outline">
+                        {tn("pieces.count", day.pieces)}
+                      </Badge>
+                    </>
+                  ) : null}
+                  {day.mocks > 0 && day.mockMean != null ? (
+                    <Badge>
+                      {t("mock.title")} · {t("mock.mean", fmtNum(day.mockMean))}
+                      /5
+                    </Badge>
+                  ) : null}
+                </CardContent>
+              </Card>
+            </Link>
+          ))
+        )}
+        {data.pages > 1 ? (
+          <nav className="flex flex-wrap items-center justify-between gap-2 pt-2">
+            {data.page > 1 ? (
+              <Button
+                asChild
+                variant="secondary"
+                size="sm"
+                className="min-h-11"
+              >
+                <Link to={diaryHref(selected, data.page - 1)}>
+                  {t("pager.prev")}
+                </Link>
+              </Button>
+            ) : (
+              <span />
+            )}
+            <span className="text-sm text-muted-foreground">
+              {t("pager.page", data.page, data.pages)}
+            </span>
+            {data.page < data.pages ? (
+              <Button
+                asChild
+                variant="secondary"
+                size="sm"
+                className="min-h-11"
+              >
+                <Link to={diaryHref(selected, data.page + 1)}>
+                  {t("pager.next")}
+                </Link>
+              </Button>
+            ) : (
+              <span />
+            )}
+          </nav>
+        ) : null}
+      </section>
+    </div>
+  );
+}

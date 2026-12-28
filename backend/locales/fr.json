@@ -198,6 +198,8 @@
     "other": "%d enregistrements · %s"
   },
   "rec.unsupported": "L'enregistrement n'est pas pris en charge par ce navigateur.",
+  "rec.denied": "Accès au microphone refusé. Autorise-le dans les réglages du navigateur, puis réessaie.",
+  "rec.missing": "Aucun microphone trouvé. Branche-en un, puis réessaie.",
   "resources.count": {
     "one": "%d ressource",
     "other": "%d ressources"
