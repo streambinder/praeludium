@@ -58,12 +58,20 @@
       redirects kept, POST forwards dropped, /app/
       permanent redirects to the root, component
       audit under FR-015 with declared follow-ups
-- [ ] T020 Live verification: checklist, share link,
+- [x] T020 Live verification: checklist, share link,
       manifest, timer across the flip, answer check
+      (cutover live on the root paths before retire)
 
 ## Phase 5 - Retire
 
-- [ ] T021 Remove templates, htmx, Basecoat, authored
-      CSS and JavaScript, render module
-- [ ] T022 Bundle and line report, specification
-      converged, fleet verdict to the owner
+- [x] T021 Remove templates, htmx, Basecoat, authored
+      CSS and JavaScript, render module, the unmounted
+      HTML handlers, the embedded `/static/` tree, and
+      the minijinja, rust-embed, and form_urlencoded
+      direct dependencies. The backend locale catalogs
+      stay: the API answers with localized error
+      messages and domain display labels, and the
+      catalogs now compile in with `include_str`.
+- [x] T022 Bundle and line report in parity.md,
+      specification converged. The fleet verdict stays
+      with the owner after live use.

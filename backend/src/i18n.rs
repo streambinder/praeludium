@@ -1,17 +1,23 @@
-//! Translations and language resolution.
+//! Translations, language resolution, and display formatting.
 //!
-//! The user interface is written in English first. Every other
-//! language is a catalog in locales/: a flat JSON object whose keys
-//! are dotted names and whose values are either a string (with
+//! The backend keeps the six catalogs in locales/ because the API
+//! answers with localized error messages and display labels the
+//! domain owns. Each catalog is a flat JSON object whose keys are
+//! dotted names and whose values are either a string (with
 //! optional fmt verbs) or a {"one", "other"} pair for plurals.
+//! The catalogs compile into the binary with include_str.
 
-use rust_embed::RustEmbed;
 use std::collections::HashMap;
 use std::sync::OnceLock;
 
-#[derive(RustEmbed)]
-#[folder = "locales/"]
-struct Locales;
+const CATALOG_SOURCES: [(&str, &str); 6] = [
+    ("en", include_str!("../locales/en.json")),
+    ("it", include_str!("../locales/it.json")),
+    ("es", include_str!("../locales/es.json")),
+    ("fr", include_str!("../locales/fr.json")),
+    ("de", include_str!("../locales/de.json")),
+    ("pt", include_str!("../locales/pt.json")),
+];
 
 pub const SUPPORTED_LANGS: [&str; 6] = ["en", "it", "es", "fr", "de", "pt"];
 
@@ -24,13 +30,8 @@ fn catalogs() -> &'static HashMap<String, Catalog> {
 
 fn load_catalogs() -> HashMap<String, Catalog> {
     let mut out = HashMap::new();
-    for lang in SUPPORTED_LANGS {
-        let path = format!("{lang}.json");
-        let Some(file) = Locales::get(&path) else {
-            eprintln!("i18n: catalog {lang} missing");
-            continue;
-        };
-        let doc: serde_json::Value = match serde_json::from_slice(&file.data) {
+    for (lang, source) in CATALOG_SOURCES {
+        let doc: serde_json::Value = match serde_json::from_str(source) {
             Ok(doc) => doc,
             Err(err) => {
                 eprintln!("i18n: catalog {lang} invalid: {err}");
@@ -258,6 +259,29 @@ pub fn lang_name(lang: &str) -> &'static str {
     }
 }
 
+/// A rounded percentage number for a 0..1 score.
+pub fn pct(score: f64) -> i64 {
+    (score * 100.0).round() as i64
+}
+
+/// Render a duration in minutes compactly: under an hour as "45m",
+/// at or over an hour as "3:04h".
+pub fn dur(mins: i64) -> String {
+    if mins < 60 {
+        format!("{mins}m")
+    } else {
+        format!("{}:{:02}h", mins / 60, mins % 60)
+    }
+}
+
+/// Render an ISO date as dd/mm/yyyy, for compact axis labels.
+pub fn date_dmy(iso: &str) -> String {
+    match chrono::NaiveDate::parse_from_str(iso, "%Y-%m-%d") {
+        Ok(t) => t.format("%d/%m/%Y").to_string(),
+        Err(_) => iso.to_string(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -362,6 +386,18 @@ mod tests {
     fn plural_other_and_decimal_comma() {
         assert!(tr_plural("en", "today.plan_meta", 2, &[]).starts_with('2'));
         assert_eq!(decimal("fr", 0.5), "0,5");
+    }
+
+    #[test]
+    fn display_formatters() {
+        assert_eq!(pct(0.5), 50);
+        assert_eq!(pct(0.0), 0);
+        assert_eq!(dur(0), "0m");
+        assert_eq!(dur(45), "45m");
+        assert_eq!(dur(60), "1:00h");
+        assert_eq!(dur(184), "3:04h");
+        assert_eq!(date_dmy("2026-10-14"), "14/10/2026");
+        assert_eq!(date_dmy("not-a-date"), "not-a-date");
     }
 
     #[test]

@@ -98,7 +98,7 @@ function PieceCard({
 /** One pool card: when the cluster rule singles out a
  * leader it carries the card and the rest stay behind a
  * +N hidden toggle; without a leader every member shows
- * as a subcard, as in the template. */
+ * as a subcard. */
 function PoolCard({ piece, auditionId }: { piece: Piece; auditionId: number }) {
   const [expanded, setExpanded] = useState(false);
   const leader = clusterLeaderIndex(piece.pool.map((m) => m.prep));

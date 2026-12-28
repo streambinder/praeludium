@@ -121,3 +121,76 @@ Accepted differences, named:
   to the root manifest.
 - Legacy GET redirects to edit paths keep their
   targets; those paths answer 404, as before.
+
+## Phase 5 retire
+
+Verified 2026-12-28 on seeded local data through the
+production table, HTTP smoke plus the full gate. The
+headless browser on this machine refuses to launch
+under its domain policy, so the overflow check at
+360, 390, and 1280 pixels in light and dark schemes
+did not run in this phase; the phase 4 check on the
+same app build stands, and this phase changes no app
+surface beyond one comment.
+
+- [x] Removed: 31 MiniJinja templates, the authored
+      `static/` CSS and JavaScript with its manifest
+      and icons, `render.rs`, every unmounted HTML
+      handler, the `/static/` route, and the HTML
+      route tests. The production route tests stay:
+      app entry, assets, manifest, redirects, dropped
+      posts, share.
+- [x] Dependencies: minijinja, rust-embed, and
+      form_urlencoded leave the direct dependencies;
+      16 packages leave the lockfile. form_urlencoded
+      remains only as a transitive dependency of the
+      framework. The locale catalogs stay in the
+      backend, compiled in with `include_str`: the API
+      error body carries a localized message and the
+      domain builders carry localized display labels.
+      The share page stays minimal HTML generated in
+      Rust code, with no template engine.
+- [x] Smoke on a fresh seeded data directory: the
+      root routes serve the app entry with no cache,
+      `/api/today` answers 200, the manifest answers
+      200 from the app build, `/app/` and
+      `/app/pieces?page=2` answer 301 with the query
+      kept, a legacy GET answers 301, unknown paths,
+      `/static/` paths, and a wrong share token
+      answer 404, an API miss answers JSON 404, and
+      `/healthz` answers 200. An uploaded recording
+      shared through the API serves its page and
+      audio at 200 under the token.
+- [x] Gates: backend format and clippy clean, 147
+      tests, line coverage 91.45% against the 90%
+      gate; app typecheck, lint, 19 tests, build;
+      initial load 146,639 bytes gzip against the
+      204,800 budget, unchanged from phase 4 and
+      against about 51 KB gzip for htmx and Basecoat
+      alone before the cycle, measured in the
+      investigation. OpenAPI and client regeneration
+      show no drift. No htmx, Basecoat, minijinja, or
+      template reference remains outside the
+      historical specifications and decision records
+      and the Spec Kit machinery.
+- [x] Line report for this phase: 67 files changed,
+      274 insertions, 10,039 deletions, 46 files
+      removed. Before the cycle the handlers held
+      5,612 lines, the templates about 1,100 lines in
+      31 files, the authored CSS 2,043 lines, and the
+      authored JavaScript about 1,100 lines in seven
+      modules; the domain builders behind the API
+      stay, the HTML layer around them is gone.
+
+Accepted differences, named:
+
+- `/static/` answers 404. The manifest and icons
+  live at the root from the app build since the
+  cutover, so an installed instance has had the
+  root manifest to update to.
+- The backend locale catalogs remain, declared
+  above. Moving every label to the app is a later
+  decision, not part of the retire.
+- The fleet verdict stays with the owner. This
+  phase records the numbers; it does not decide
+  the other web surfaces.

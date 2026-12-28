@@ -3,9 +3,14 @@
 ## Status
 
 Accepted on 2026-12-28 with cycle 023. This record
-supersedes decision 0005 for Praeludium. The fleet
-question stays open: the owner verdict on the other
-web surfaces comes after the cutover and live use.
+supersedes decision 0005 for Praeludium. All five
+phases are complete: the cutover serves the root
+paths and the retire phase removed the templates,
+the authored CSS and JavaScript, the render module,
+and the minijinja, rust-embed, and form_urlencoded
+direct dependencies. The fleet question stays open:
+the owner verdict on the other web surfaces comes
+after live use.
 
 ## Context and Problem Statement
 
@@ -98,6 +103,13 @@ runtime.
   so a stale document generates a lying client. The
   drift check is required, not optional.
 - Neutral: the share page stays server-rendered
-  minimal HTML. Authentication stays in the proxy.
-  The mobile application stays outside this
+  minimal HTML, generated in Rust code with no
+  template engine. Authentication stays in the
+  proxy. The mobile application stays outside this
   web-surface standard.
+- Neutral: the backend locale catalogs stay,
+  compiled in with `include_str`, because the API
+  error body and the domain display labels are
+  localized on the server. The initial app load
+  measures 146,639 bytes gzip against the 204,800
+  budget.

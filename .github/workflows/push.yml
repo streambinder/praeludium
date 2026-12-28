@@ -52,12 +52,11 @@ jobs:
           # super-linter eslint cannot resolve the app dependencies.
           VALIDATE_TYPESCRIPT_ES: false
           VALIDATE_TSX: false
-          # templates/ holds the app templates, not standalone documents.
           # The .github/.specify/ subtrees and manifests are Spec Kit managed files:
           # the CLI tracks them by hash, so linting them fights every refresh.
           # .github/.specify/memory/ stays linted: the constitution and the decision
           # register are authored content. Spec files live in .github/specs/.
-          FILTER_REGEX_EXCLUDE: "backend/templates/.*|backend/openapi.json|app/node_modules/.*|app/dist/.*|app/src/client/.*|app/package-lock.json|\\.specify/(commands|templates|scripts|workflows|integrations)/.*|\\.specify/[^/]+\\.json"
+          FILTER_REGEX_EXCLUDE: "backend/openapi.json|app/node_modules/.*|app/dist/.*|app/src/client/.*|app/package-lock.json|\\.specify/(commands|templates|scripts|workflows|integrations)/.*|\\.specify/[^/]+\\.json"
           SAVE_SUPER_LINTER_OUTPUT: false
           MULTI_STATUS: false
           LOG_LEVEL: WARN

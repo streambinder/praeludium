@@ -4,8 +4,7 @@
 //! sparkline.
 
 use crate::db::{App, Result};
-use crate::i18n::{FmtArg, decimal, tr};
-use crate::render::{date_dmy, dur};
+use crate::i18n::{FmtArg, date_dmy, decimal, dur, tr};
 use rusqlite::params;
 use serde::Serialize;
 

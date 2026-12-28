@@ -24,7 +24,7 @@ change in this cycle.
 ## Technical Context
 
 - Backend: Rust, Axum, rusqlite with bundled SQLite,
-  MiniJinja until retire, utoipa for OpenAPI.
+  utoipa for OpenAPI. MiniJinja left at retire.
 - App: React, Vite, TypeScript, React Router,
   TanStack Query, shadcn/ui on Radix, Tailwind CSS
   at build time, bundled Fraunces and Inter fonts.
@@ -96,11 +96,13 @@ change in this cycle.
    Gate: owner checklist walk and daily-user trial
    on the parallel app. Rollback: previous image on
    the same data.
-5. **Retire.** Remove templates, htmx, Basecoat, the
-   authored CSS and JavaScript modules, the render
-   module, and the locale copies the backend no
-   longer reads. Verify: full gate, bundle report,
-   line report. Converge the specification.
+5. **Retire.** Done 2026-12-28. Templates, htmx,
+   Basecoat, the authored CSS and JavaScript
+   modules, the render module, the unmounted HTML
+   handlers, and the embedded static tree are gone.
+   The locale catalogs stay: the API error body and
+   the domain labels read them. Full gate, bundle
+   report, and line report stand in parity.md.
 
 ## Risks and Gates
 

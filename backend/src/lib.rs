@@ -9,7 +9,6 @@ pub mod mocks;
 pub mod prepmap;
 pub mod readiness;
 pub mod recordings;
-pub mod render;
 pub mod score;
 pub mod seed;
 pub mod seed_data;

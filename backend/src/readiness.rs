@@ -2,7 +2,7 @@
 //! trend, tempo signal and the weakest pieces of one audition.
 
 use crate::db::{App, Audition, Piece, Result};
-use crate::render::date_dmy;
+use crate::i18n::date_dmy;
 use crate::stats::{CHART_X0, CHART_X1, ChartDot, ChartGrid, ConfSession, StatRow, f1s};
 use rusqlite::params;
 use serde::Serialize;
