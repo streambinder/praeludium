@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Praeludium API",
-    "description": "JSON REST API beside the HTML interface. Same validation, same domain results.",
+    "description": "JSON REST API of Praeludium. The backend owns validation and every domain result.",
     "license": {
       "name": "GPL-3.0-only",
       "identifier": "GPL-3.0-only"

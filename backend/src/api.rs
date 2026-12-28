@@ -1,8 +1,8 @@
-//! JSON REST API under `/api/`, beside the HTML interface.
+//! JSON REST API under `/api/`.
 //!
-//! Every operation reuses the same builders and write cores
-//! the HTML handlers use, so validation and domain results
-//! cannot diverge between the two interfaces. The OpenAPI
+//! Every operation reuses the domain builders and write cores
+//! in `handlers`, so validation and domain results have one
+//! home. The OpenAPI
 //! document generates from these handlers and types with
 //! utoipa; the app client generates from the document.
 
@@ -1593,7 +1593,7 @@ async fn get_pieces(
     headers: HeaderMap,
     uri: axum::http::Uri,
 ) -> Response {
-    let form = crate::handlers::FormData::query_only(uri.query().unwrap_or(""));
+    let form = crate::handlers::QueryParams::parse(uri.query().unwrap_or(""));
     let data = pieces_data(
         &app,
         &req_lang(&headers),
@@ -1940,7 +1940,7 @@ async fn get_diary(
     headers: HeaderMap,
     uri: axum::http::Uri,
 ) -> Response {
-    let form = crate::handlers::FormData::query_only(uri.query().unwrap_or(""));
+    let form = crate::handlers::QueryParams::parse(uri.query().unwrap_or(""));
     let page = form.get("page").parse::<i64>().unwrap_or(1);
     match diary_data(&app, &req_lang(&headers), page, form.get("c")) {
         Ok(data) => ok(&Diary::from(&data)),
@@ -2128,7 +2128,7 @@ async fn delete_recording_share(
 #[derive(OpenApi)]
 #[openapi(info(
     title = "Praeludium API",
-    description = "JSON REST API beside the HTML interface. Same validation, same domain results."
+    description = "JSON REST API of Praeludium. The backend owns validation and every domain result."
 ))]
 struct ApiDoc;
 

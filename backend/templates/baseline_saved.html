@@ -1,6 +1,0 @@
-<article class="card base-card saved reveal">
-<div class="card-head"><strong><a class="card-link" href="/diary/piece/{{ Piece.ID }}">{{ Piece.Composer }} — {{ Piece.Work }}</a></strong></div>
-<div class="meta movement-row"><span class="badge kind">{{ kindLabel(Piece.Kind) }}</span>{% if Piece.Movement %}<span>{{ Piece.Movement }}</span>{% endif %}</div>
-<div class="diff-row"><span class="diff-state" aria-live="polite">✓ {{ t("js.saved") }}{% if Confidence > 0 %} · {{ Confidence }}/5{% endif %}</span></div>
-</article>
-<span id="base-progress" hx-swap-oob="true">{{ t("today.x_of_y", Done, Total) }}</span>

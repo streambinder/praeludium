@@ -6,7 +6,12 @@
 
 **Status**: Ratified by the owner on 2026-12-28,
 with the recommendation on every open question
-Q-1 to Q-10.
+Q-1 to Q-10. Phases 1 to 5 are complete: the app
+serves the root paths and the retire phase removed
+the templates, the authored CSS and JavaScript, the
+render module, and the unmounted HTML handlers. The
+fleet verdict on the other web surfaces stays open
+with the owner.
 
 **Input**: Split the repository into `./backend` and
 `./app`. Port the frontend to React with a REST

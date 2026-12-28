@@ -6,8 +6,7 @@
 //! confidence feedback, then by study time and recency.
 
 use crate::db::{App, Result};
-use crate::i18n::{FmtArg, decimal, tr, tr_plural};
-use crate::render::dur;
+use crate::i18n::{FmtArg, decimal, dur, tr, tr_plural};
 use rusqlite::params;
 use serde::Serialize;
 
@@ -616,7 +615,7 @@ pub fn prep_level_from_score(score: f64) -> i64 {
     level.min(4)
 }
 
-/// Flag the tiles touching the map corners so the template can
+/// Flag the tiles touching the map corners so the app can
 /// round their outer corner like the panel around the map.
 fn mark_corners(tiles: &mut [PrepTile]) {
     const EPS: f64 = 0.01;

@@ -1,9 +1,9 @@
-//! HTTP handlers: the axum router and every route of the app.
+//! HTTP routing and the domain builders behind the JSON API.
 //!
-//! The handlers mirror the net/http implementation they replace,
-//! including its response shapes: plain-text errors with a
-//! trailing newline, 303 redirects after posts, and the legacy
-//! Italian paths kept as permanent redirects.
+//! The production table serves the React app on the root paths,
+//! the JSON API, the public share routes, and the legacy Italian
+//! GET redirects. The builders hold every domain rule the API
+//! exposes, so no rule lives in the client.
 
 // The handler helpers return the finished error response as the
 // Err of a Result, the direct translation of Go's early
@@ -18,7 +18,7 @@ use crate::i18n::{FmtArg, tr};
 use crate::prepmap::PREP_BIAS_DESKTOP;
 use crate::score::{Coeffs, ScoreBreakdown, ScoreInput, allocate_minutes, compute_score};
 use axum::body::Body;
-use axum::extract::{FromRequest, Path, Query, State};
+use axum::extract::{FromRequest, Path, State};
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::Response;
 use rusqlite::params;
@@ -65,10 +65,6 @@ pub fn redirect(status: StatusCode, to: &str, is_get: bool) -> Response {
     builder.body(Body::from(body)).unwrap()
 }
 
-pub fn see_other(to: &str) -> Response {
-    redirect(StatusCode::SEE_OTHER, to, false)
-}
-
 fn html_escape(s: &str) -> String {
     s.replace('&', "&amp;")
         .replace('<', "&lt;")
@@ -77,74 +73,8 @@ fn html_escape(s: &str) -> String {
         .replace('\'', "&#39;")
 }
 
-/// Render a page in the request language, answering 500 on failure.
-pub fn render(headers: &HeaderMap, page: &str, data: impl Serialize) -> Response {
-    render_status(headers, page, data, StatusCode::OK)
-}
-
-/// Render a page or fragment with an explicit status.
-pub fn render_status(
-    headers: &HeaderMap,
-    page: &str,
-    data: impl Serialize,
-    status: StatusCode,
-) -> Response {
-    let lang = req_lang(headers);
-    match crate::render::render_page(
-        &lang,
-        page,
-        minijinja::Value::from(minijinja::value::Serde(&data)),
-    ) {
-        Ok(html) => Response::builder()
-            .status(status)
-            .header(header::CONTENT_TYPE, "text/html; charset=utf-8")
-            .body(Body::from(html))
-            .unwrap(),
-        Err(err) => text_error(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            &format!("template: {err}"),
-        ),
-    }
-}
-
-/// True when htmx issued the request. The same handler
-/// answers it with a fragment and a plain post with a
-/// redirect.
-pub fn is_hx(headers: &HeaderMap) -> bool {
-    headers
-        .get("hx-request")
-        .and_then(|v| v.to_str().ok())
-        .is_some_and(|v| v == "true")
-}
-
-/// A validation error in both modes: htmx receives an
-/// alert fragment retargeted into the form, a plain post
-/// receives the error page. The message is one.
-pub fn form_error(headers: &HeaderMap, msg: &str) -> Response {
-    let data = serde_json::json!({
-        "Title": msg,
-        "Nav": "",
-        "Message": msg,
-    });
-    if is_hx(headers) {
-        let mut resp = render_status(
-            headers,
-            "error_fragment.html",
-            &data,
-            StatusCode::BAD_REQUEST,
-        );
-        let h = resp.headers_mut();
-        h.insert("hx-retarget", "find .form-error".parse().unwrap());
-        h.insert("hx-reswap", "innerHTML".parse().unwrap());
-        resp
-    } else {
-        render_status(headers, "error.html", &data, StatusCode::BAD_REQUEST)
-    }
-}
-
-/// One operation failure shared by the HTML handlers and the
-/// JSON API: the same validation, the same status, a stable
-/// code and a localized message key for the app to render.
+/// One operation failure of the JSON API: the status, a stable
+/// code, and a localized message key for the app to render.
 #[derive(Debug)]
 pub struct OpError {
     pub status: StatusCode,
@@ -193,8 +123,8 @@ impl OpError {
         )
     }
 
-    /// A failure with a literal message, for the paths whose
-    /// HTML shape carries the raw cause.
+    /// A failure with a literal message, for the paths that
+    /// carry the raw cause.
     pub fn literal(
         status: StatusCode,
         code: &'static str,
@@ -218,17 +148,6 @@ impl OpError {
             err.to_string(),
         )
     }
-
-    /// The HTML shape of the failure: a form error page or
-    /// fragment for validation, the plain 404 and 500 shapes
-    /// the handlers always wrote.
-    pub fn into_html(self, headers: &HeaderMap) -> Response {
-        match self.status {
-            StatusCode::BAD_REQUEST => form_error(headers, &self.message),
-            StatusCode::NOT_FOUND => not_found(),
-            status => text_error(status, &self.message),
-        }
-    }
 }
 
 impl From<rusqlite::Error> for OpError {
@@ -236,17 +155,6 @@ impl From<rusqlite::Error> for OpError {
         OpError::internal(&err)
     }
 }
-
-/// Name the address a fragment swap owns, so the address
-/// bar follows the region.
-pub fn push_url(mut resp: Response, url: &str) -> Response {
-    if let Ok(value) = url.parse() {
-        resp.headers_mut().insert("hx-push-url", value);
-    }
-    resp
-}
-
-// ---------- request helpers ----------
 
 /// Read one cookie value out of the Cookie header.
 pub fn cookie_value(headers: &HeaderMap, name: &str) -> Option<String> {
@@ -272,45 +180,64 @@ pub fn req_lang(headers: &HeaderMap) -> String {
     )
 }
 
-/// Form values of a request: the POST body first, then the query
-/// string, merged the way Go's ParseForm merges them.
+/// Query-string values of one API request, percent-decoded.
 #[derive(Debug, Default, Clone)]
-pub struct FormData {
+pub struct QueryParams {
     pairs: Vec<(String, String)>,
 }
 
-impl FormData {
-    /// Merge a urlencoded body (first) and a query string.
-    pub fn merged(body: &[u8], query: &str) -> FormData {
-        let mut pairs: Vec<(String, String)> = form_urlencoded::parse(body)
-            .map(|(k, v)| (k.into_owned(), v.into_owned()))
+fn percent_decode(raw: &str) -> String {
+    let bytes = raw.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        match bytes[i] {
+            b'+' => {
+                out.push(b' ');
+                i += 1;
+            }
+            b'%' if i + 2 < bytes.len() => {
+                let hex = std::str::from_utf8(&bytes[i + 1..i + 3]).unwrap_or("");
+                match u8::from_str_radix(hex, 16) {
+                    Ok(byte) => {
+                        out.push(byte);
+                        i += 3;
+                    }
+                    Err(_) => {
+                        out.push(bytes[i]);
+                        i += 1;
+                    }
+                }
+            }
+            byte => {
+                out.push(byte);
+                i += 1;
+            }
+        }
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+impl QueryParams {
+    pub fn parse(query: &str) -> QueryParams {
+        let pairs = query
+            .split('&')
+            .filter(|part| !part.is_empty())
+            .map(|part| match part.split_once('=') {
+                Some((key, value)) => (percent_decode(key), percent_decode(value)),
+                None => (percent_decode(part), String::new()),
+            })
             .collect();
-        pairs.extend(
-            form_urlencoded::parse(query.as_bytes()).map(|(k, v)| (k.into_owned(), v.into_owned())),
-        );
-        FormData { pairs }
+        QueryParams { pairs }
     }
 
-    pub fn query_only(query: &str) -> FormData {
-        FormData::merged(&[], query)
-    }
-
-    /// The first value of a key, "" when absent (Go FormValue).
+    /// The first value of a key, "" when absent.
     pub fn get(&self, key: &str) -> &str {
         self.pairs
             .iter()
             .find(|(k, _)| k == key)
             .map(|(_, v)| v.as_str())
             .unwrap_or("")
-    }
-
-    /// Every value of a key (Go r.Form[key]).
-    pub fn get_all(&self, key: &str) -> Vec<&str> {
-        self.pairs
-            .iter()
-            .filter(|(k, _)| k == key)
-            .map(|(_, v)| v.as_str())
-            .collect()
     }
 
     pub fn int(&self, key: &str, def: i64) -> i64 {
@@ -320,29 +247,6 @@ impl FormData {
         }
         s.trim().parse::<i64>().unwrap_or(def)
     }
-
-    pub fn ids(&self, key: &str) -> Vec<i64> {
-        self.get_all(key)
-            .iter()
-            .filter_map(|s| s.parse::<i64>().ok())
-            .collect()
-    }
-}
-
-/// Read the whole request body and parse it as form data.
-pub async fn form_of(
-    req: axum::extract::Request,
-) -> Result<(HeaderMap, String, FormData), Response> {
-    let (parts, body) = req.into_parts();
-    let query = parts.uri.query().unwrap_or("").to_string();
-    let bytes = axum::body::to_bytes(body, 8 << 20)
-        .await
-        .map_err(|err| text_error(StatusCode::BAD_REQUEST, &err.to_string()))?;
-    Ok((
-        parts.headers,
-        query.clone(),
-        FormData::merged(&bytes, &query),
-    ))
 }
 
 pub fn parse_hhmm(s: &str) -> Option<i64> {
@@ -367,14 +271,6 @@ pub fn path_id(raw: &str) -> Option<i64> {
 }
 
 impl App {
-    /// Load the piece named by the URL path.
-    pub fn piece_or_404(&self, raw_id: &str) -> Result<Piece, Response> {
-        let Some(id) = path_id(raw_id) else {
-            return Err(not_found());
-        };
-        self.get_piece(id).map_err(|_| not_found())
-    }
-
     pub fn piece_or_err(&self, lang: &str, raw_id: &str) -> OpResult<Piece> {
         let Some(id) = path_id(raw_id) else {
             return Err(OpError::not_found(lang));
@@ -1003,7 +899,7 @@ impl App {
                 date: c.date.clone(),
                 days,
                 pieces: linked,
-                pct: crate::render::pct(mean),
+                pct: crate::i18n::pct(mean),
             });
         }
         Ok(out)
@@ -1646,10 +1542,6 @@ pub fn fill_baseline(data: &mut TodayData, pieces: &[Piece], valued: &HashSet<i6
 
 // ---------- HTTP handlers: today, availability, sessions ----------
 
-pub async fn handle_today(State(app): State<Shared>, headers: HeaderMap) -> Response {
-    today_response(&app, &headers, false).await
-}
-
 /// Assemble the today view data: plan, strip, baseline,
 /// availability, done and skipped cards, readiness.
 pub fn today_data(app: &App, lang: &str) -> OpResult<TodayData> {
@@ -1756,30 +1648,6 @@ pub fn today_data(app: &App, lang: &str) -> OpResult<TodayData> {
     Ok(data)
 }
 
-/// The today page, or its content fragment for htmx.
-pub async fn today_response(app: &App, headers: &HeaderMap, fragment: bool) -> Response {
-    match today_data(app, &req_lang(headers)) {
-        Ok(data) => {
-            if fragment {
-                render(headers, "today_content.html", &data)
-            } else {
-                render(headers, "today.html", &data)
-            }
-        }
-        Err(e) => e.into_html(headers),
-    }
-}
-
-/// After a today action: the fragment for htmx, the
-/// redirect home for a plain post.
-pub async fn today_action(app: &App, headers: &HeaderMap) -> Response {
-    if is_hx(headers) {
-        today_response(app, headers, true).await
-    } else {
-        see_other("/")
-    }
-}
-
 /// Add one free availability window. An empty date means
 /// today; the times must parse and end after they start.
 pub fn add_availability(
@@ -1829,27 +1697,6 @@ pub fn add_availability(
     })
 }
 
-pub async fn handle_add_availability(
-    State(app): State<Shared>,
-    req: axum::extract::Request,
-) -> Response {
-    let (headers, _q, form) = match form_of(req).await {
-        Ok(v) => v,
-        Err(r) => return r,
-    };
-    match add_availability(
-        &app,
-        &req_lang(&headers),
-        form.get("date"),
-        form.get("start"),
-        form.get("end"),
-        form.get("label"),
-    ) {
-        Ok(_) => today_action(&app, &headers).await,
-        Err(e) => e.into_html(&headers),
-    }
-}
-
 /// Delete one availability window; true when a row went.
 pub fn delete_availability(app: &App, id: i64) -> OpResult<bool> {
     if id <= 0 {
@@ -1865,21 +1712,7 @@ pub fn delete_availability(app: &App, id: i64) -> OpResult<bool> {
     Ok(changed > 0)
 }
 
-pub async fn handle_del_availability(
-    State(app): State<Shared>,
-    req: axum::extract::Request,
-) -> Response {
-    let (headers, _q, form) = match form_of(req).await {
-        Ok(v) => v,
-        Err(r) => return r,
-    };
-    match delete_availability(&app, form.int("id", 0)) {
-        Ok(_) => today_action(&app, &headers).await,
-        Err(e) => e.into_html(&headers),
-    }
-}
-
-/// One session log request, the shape both interfaces send.
+/// One session log request, as the API sends it.
 pub struct SessionInput {
     pub piece_id: i64,
     pub minutes: i64,
@@ -1969,34 +1802,6 @@ pub fn log_session(app: &App, lang: &str, input: &SessionInput) -> OpResult<Sess
     })
 }
 
-pub async fn handle_session(State(app): State<Shared>, req: axum::extract::Request) -> Response {
-    let (headers, _q, form) = match form_of(req).await {
-        Ok(v) => v,
-        Err(r) => return r,
-    };
-    let bpm_raw = form.get("bpm").trim();
-    let input = SessionInput {
-        piece_id: form.int("piece_id", 0),
-        minutes: form.int("minutes", 0),
-        confidence: form.int("confidence", 0),
-        date: form.get("date").to_string(),
-        note: form.get("note").to_string(),
-        bpm: if bpm_raw.is_empty() {
-            None
-        } else {
-            bpm_raw.parse::<i64>().ok()
-        },
-        segment_id: {
-            let raw = form.int("segment_id", 0);
-            if raw > 0 { Some(raw) } else { None }
-        },
-    };
-    match log_session(&app, &req_lang(&headers), &input) {
-        Ok(_) => today_action(&app, &headers).await,
-        Err(e) => e.into_html(&headers),
-    }
-}
-
 /// Mark one piece with a zero-minute note session for today,
 /// the skip marker shape.
 pub fn mark_session(app: &App, lang: &str, piece_id: i64, note: &str) -> OpResult<Session> {
@@ -2029,27 +1834,6 @@ pub fn mark_session(app: &App, lang: &str, piece_id: i64, note: &str) -> OpResul
         segment_id: None,
     })
 }
-
-pub async fn handle_skip_session(
-    State(app): State<Shared>,
-    req: axum::extract::Request,
-) -> Response {
-    let (headers, _q, form) = match form_of(req).await {
-        Ok(v) => v,
-        Err(r) => return r,
-    };
-    match mark_session(
-        &app,
-        &req_lang(&headers),
-        form.int("piece_id", 0),
-        "skipped",
-    ) {
-        Ok(_) => today_action(&app, &headers).await,
-        Err(e) => e.into_html(&headers),
-    }
-}
-
-// ---------- pieces ----------
 
 #[derive(Debug, Default, Serialize)]
 pub struct PiecesData {
@@ -2200,35 +1984,6 @@ pub fn pieces_data(
     })
 }
 
-pub async fn handle_pieces(
-    State(app): State<Shared>,
-    headers: HeaderMap,
-    Query(query): Query<HashMap<String, String>>,
-    uri: axum::http::Uri,
-) -> Response {
-    let form = FormData::query_only(uri.query().unwrap_or(""));
-    let data = pieces_data(
-        &app,
-        &req_lang(&headers),
-        form.int("audition", 0),
-        query.get("kind").cloned().unwrap_or_default(),
-        query.get("q").cloned().unwrap_or_default(),
-        form.int("page", 1),
-        uri.query().unwrap_or("").to_string(),
-    );
-    match data {
-        Ok(data) => {
-            let template = if is_hx(&headers) {
-                "pieces_list.html"
-            } else {
-                "pieces.html"
-            };
-            render(&headers, template, &data)
-        }
-        Err(e) => e.into_html(&headers),
-    }
-}
-
 /// Record a baseline declaration as a zero-minute session carrying
 /// only its confidence (0 = never touched, 1..5 = usual scale).
 /// Zero-minute sessions steer confidence and preparation but never
@@ -2274,53 +2029,6 @@ pub fn set_baseline(
         total: data.baseline_total,
         remaining: data.baseline.len() as i64,
     })
-}
-
-pub async fn handle_set_baseline(
-    State(app): State<Shared>,
-    Path(id): Path<String>,
-    req: axum::extract::Request,
-) -> Response {
-    // The piece resolves before the body is read, as before:
-    // an unknown piece answers 404 whatever the body holds.
-    let lang = req_lang(req.headers());
-    if let Err(e) = app.piece_or_err(&lang, &id) {
-        return e.into_html(req.headers());
-    }
-    let (headers, _q, form) = match form_of(req).await {
-        Ok(v) => v,
-        Err(r) => return r,
-    };
-    match set_baseline(&app, &req_lang(&headers), &id, form.int("confidence", 0)) {
-        Ok(outcome) => {
-            if !is_hx(&headers) {
-                return see_other("/");
-            }
-            // The saved card swaps in place and the
-            // progress count rides out of band. The last
-            // declaration swaps the whole today region,
-            // so the plan appears with no reload.
-            if outcome.remaining == 0 {
-                let mut resp = today_response(&app, &headers, true).await;
-                let h = resp.headers_mut();
-                h.insert("hx-retarget", "#main".parse().unwrap());
-                h.insert("hx-reswap", "innerMorph".parse().unwrap());
-                resp
-            } else {
-                render(
-                    &headers,
-                    "baseline_saved.html",
-                    serde_json::json!({
-                        "Piece": outcome.piece,
-                        "Confidence": outcome.confidence,
-                        "Done": outcome.done,
-                        "Total": outcome.total,
-                    }),
-                )
-            }
-        }
-        Err(e) => e.into_html(&headers),
-    }
 }
 
 #[derive(Debug, Clone, Default, Serialize)]
@@ -2404,20 +2112,6 @@ pub fn auditions_data(app: &App, lang: &str) -> OpResult<AuditionsData> {
     })
 }
 
-pub async fn handle_auditions(State(app): State<Shared>, headers: HeaderMap) -> Response {
-    match auditions_data(&app, &req_lang(&headers)) {
-        Ok(data) => {
-            let template = if is_hx(&headers) {
-                "auditions_content.html"
-            } else {
-                "auditions.html"
-            };
-            render(&headers, template, &data)
-        }
-        Err(e) => e.into_html(&headers),
-    }
-}
-
 /// Upcoming auditions read in priority order: weight
 /// descending, then nearest date first.
 fn sort_upcoming(rows: &mut [AuditionRow]) {
@@ -2471,30 +2165,6 @@ pub fn apply_audition_order(app: &App, order: &[i64], today: &str) -> DbResult<(
     Ok(())
 }
 
-/// Reorder the upcoming auditions from the drag list.
-pub async fn handle_reorder_auditions(
-    State(app): State<Shared>,
-    req: axum::extract::Request,
-) -> Response {
-    let (headers, _q, form) = match form_of(req).await {
-        Ok(v) => v,
-        Err(r) => return r,
-    };
-    let order: Vec<i64> = form
-        .get("order")
-        .split(',')
-        .filter_map(|v| v.trim().parse::<i64>().ok())
-        .collect();
-    if let Err(e) = apply_audition_order(&app, &order, &today_str()) {
-        return err500(&e);
-    }
-    if is_hx(&headers) {
-        handle_auditions(State(app), headers).await
-    } else {
-        see_other("/auditions")
-    }
-}
-
 /// Set the enrollment of the current user in one audition:
 /// enroll inserts the enrollments row, unenroll deletes it.
 /// Setting the state it already holds is a no-op success.
@@ -2528,34 +2198,6 @@ pub fn set_enrollment(app: &App, lang: &str, raw_id: &str, enrolled: bool) -> Op
     Ok(c)
 }
 
-/// Flip the enrollment of the current user in one audition.
-/// The toggle redirects back to the audition detail page.
-pub async fn handle_toggle_enrollment(
-    State(app): State<Shared>,
-    Path(id): Path<String>,
-    req: axum::extract::Request,
-) -> Response {
-    let (headers, _q, _form) = match form_of(req).await {
-        Ok(v) => v,
-        Err(r) => return r,
-    };
-    let lang = req_lang(&headers);
-    let current = match app.audition_or_err(&lang, &id, &today_str()) {
-        Ok(c) => c,
-        Err(e) => return e.into_html(&headers),
-    };
-    match set_enrollment(&app, &lang, &id, !current.enrolled) {
-        Ok(c) => {
-            if is_hx(&headers) {
-                audition_detail_response(&app, &headers, &c.id.to_string(), true).await
-            } else {
-                see_other(&format!("/auditions/{}", c.id))
-            }
-        }
-        Err(e) => e.into_html(&headers),
-    }
-}
-
 #[derive(Debug, Default, Serialize)]
 pub struct AuditionDetailData {
     #[serde(rename = "Title")]
@@ -2580,14 +2222,6 @@ pub struct AuditionDetailData {
     pub prep_map_mobile: Vec<crate::prepmap::PrepTile>,
     #[serde(rename = "Mocks")]
     pub mocks: Vec<crate::mocks::Mock>,
-}
-
-pub async fn handle_audition_detail(
-    State(app): State<Shared>,
-    headers: HeaderMap,
-    Path(id): Path<String>,
-) -> Response {
-    audition_detail_response(&app, &headers, &id, false).await
 }
 
 /// Assemble the audition detail view data.
@@ -2691,28 +2325,6 @@ pub fn audition_detail_data(app: &App, lang: &str, id: &str) -> OpResult<Auditio
         mocks,
     })
 }
-
-/// The audition detail page, or its content fragment.
-pub async fn audition_detail_response(
-    app: &App,
-    headers: &HeaderMap,
-    id: &str,
-    fragment: bool,
-) -> Response {
-    match audition_detail_data(app, &req_lang(headers), id) {
-        Ok(data) => {
-            let page = if fragment {
-                "audition_detail_content.html"
-            } else {
-                "audition_detail.html"
-            };
-            render(headers, page, &data)
-        }
-        Err(e) => e.into_html(headers),
-    }
-}
-
-// ---------- diary ----------
 
 #[derive(Debug, Clone, Default, Serialize)]
 pub struct DayRow {
@@ -2991,19 +2603,6 @@ pub fn diary_data(app: &App, lang: &str, wanted_page: i64, sel_raw: &str) -> OpR
         stats,
         raw_stats,
     })
-}
-
-pub async fn handle_diary(
-    State(app): State<Shared>,
-    headers: HeaderMap,
-    uri: axum::http::Uri,
-) -> Response {
-    let form = FormData::query_only(uri.query().unwrap_or(""));
-    let page = form.get("page").parse::<i64>().unwrap_or(1);
-    match diary_data(&app, &req_lang(&headers), page, form.get("c")) {
-        Ok(data) => render(&headers, "diary.html", &data),
-        Err(e) => e.into_html(&headers),
-    }
 }
 
 #[derive(Debug, Clone, Default, Serialize)]
@@ -3331,19 +2930,6 @@ pub fn diary_day_data(app: &App, lang: &str, date: &str) -> OpResult<DayData> {
     Ok(data)
 }
 
-pub async fn handle_diary_day(
-    State(app): State<Shared>,
-    headers: HeaderMap,
-    Path(date): Path<String>,
-) -> Response {
-    match diary_day_data(&app, &req_lang(&headers), &date) {
-        Ok(data) => render(&headers, "day.html", &data),
-        Err(e) => e.into_html(&headers),
-    }
-}
-
-// ---------- piece detail ----------
-
 #[derive(Debug, Clone, Default, Serialize)]
 pub struct SparkPoint {
     #[serde(rename = "X")]
@@ -3537,15 +3123,6 @@ pub struct PieceDetailData {
     pub session_segments: HashMap<String, String>,
 }
 
-pub async fn handle_piece_detail(
-    State(app): State<Shared>,
-    headers: HeaderMap,
-    Path(id): Path<String>,
-    uri: axum::http::Uri,
-) -> Response {
-    piece_detail_response(&app, &headers, &id, uri.query().unwrap_or(""), false).await
-}
-
 /// Assemble the piece detail view data.
 pub fn piece_detail_data(
     app: &App,
@@ -3617,7 +3194,7 @@ pub fn piece_detail_data(
         Ok(v) => v,
         Err(e) => return Err(OpError::internal(&e)),
     };
-    let form = FormData::query_only(query);
+    let form = QueryParams::parse(query);
     let mut recorder_date = form.get("date").to_string();
     if chrono::NaiveDate::parse_from_str(&recorder_date, "%Y-%m-%d").is_err() {
         recorder_date = today.clone();
@@ -3668,29 +3245,6 @@ pub fn piece_detail_data(
     })
 }
 
-/// The piece detail page, or its content fragment.
-pub async fn piece_detail_response(
-    app: &App,
-    headers: &HeaderMap,
-    id: &str,
-    query: &str,
-    fragment: bool,
-) -> Response {
-    match piece_detail_data(app, headers, id, query) {
-        Ok(data) => {
-            let page = if fragment {
-                "piece_detail_content.html"
-            } else {
-                "piece_detail.html"
-            };
-            render(headers, page, &data)
-        }
-        Err(e) => e.into_html(headers),
-    }
-}
-
-// ---------- settings ----------
-
 #[derive(Debug, Default, Serialize)]
 pub struct SettingsData {
     #[serde(rename = "Title")]
@@ -3720,10 +3274,6 @@ fn settings_priorities(auditions: Vec<Audition>) -> Vec<Audition> {
         .into_iter()
         .filter(|c| c.enrolled && !c.past)
         .collect()
-}
-
-pub async fn handle_settings(State(app): State<Shared>, headers: HeaderMap) -> Response {
-    settings_response(&app, &headers, false).await
 }
 
 /// Assemble the settings view data in one language, with
@@ -3760,25 +3310,6 @@ pub fn settings_data(app: &App, lang: &str, lang_choice: String) -> OpResult<Set
     })
 }
 
-/// The settings page, or its content fragment. The body
-/// fragment carries header and footer too, so a language
-/// change swaps the whole interface at once.
-pub async fn settings_response(app: &App, headers: &HeaderMap, fragment: bool) -> Response {
-    let lang = req_lang(headers);
-    let choice = crate::i18n::lang_choice(cookie_value(headers, "lang").as_deref());
-    match settings_data(app, &lang, choice) {
-        Ok(data) => {
-            let page = if fragment {
-                "settings_content.html"
-            } else {
-                "settings.html"
-            };
-            render(headers, page, &data)
-        }
-        Err(e) => e.into_html(headers),
-    }
-}
-
 /// Save the score coefficients in order. Every value must
 /// be positive; the first invalid one stops the save and
 /// names itself, values before it already stored.
@@ -3801,37 +3332,6 @@ pub fn save_settings(app: &App, lang: &str, values: &[(&str, Option<f64>)]) -> O
     Ok(())
 }
 
-pub async fn handle_save_settings(
-    State(app): State<Shared>,
-    req: axum::extract::Request,
-) -> Response {
-    let (headers, _q, form) = match form_of(req).await {
-        Ok(v) => v,
-        Err(r) => return r,
-    };
-    let keys = [
-        "urgency_k",
-        "urgency_horizon",
-        "recency_cap",
-        "diff_horizon",
-        "diff_boost",
-    ];
-    let values: Vec<(&str, Option<f64>)> = keys
-        .iter()
-        .map(|key| (*key, form.get(key).parse::<f64>().ok()))
-        .collect();
-    match save_settings(&app, &req_lang(&headers), &values) {
-        Ok(()) => {
-            if is_hx(&headers) {
-                settings_response(&app, &headers, true).await
-            } else {
-                see_other("/settings")
-            }
-        }
-        Err(e) => e.into_html(&headers),
-    }
-}
-
 /// Validate one language choice and build its cookie:
 /// "auto" clears the stored choice and returns to detection.
 pub fn language_cookie(lang: &str, choice: &str) -> OpResult<String> {
@@ -3849,53 +3349,6 @@ pub fn language_cookie(lang: &str, choice: &str) -> OpResult<String> {
         ))
     }
 }
-
-pub async fn handle_set_language(
-    State(app): State<Shared>,
-    req: axum::extract::Request,
-) -> Response {
-    let (headers, _q, form) = match form_of(req).await {
-        Ok(v) => v,
-        Err(r) => return r,
-    };
-    let choice = form.get("lang").to_string();
-    let cookie = match language_cookie(&req_lang(&headers), &choice) {
-        Ok(v) => v,
-        Err(e) => return e.into_html(&headers),
-    };
-    eprintln!("event language set value={choice}");
-    if is_hx(&headers) {
-        // Render in the new language: the cookie rides on
-        // the response, and the fragment reads as if the
-        // browser had already stored it.
-        let mut next = headers.clone();
-        if choice == "auto" {
-            next.remove(header::COOKIE);
-        } else if let Ok(value) = format!("lang={choice}").parse() {
-            next.insert(header::COOKIE, value);
-        }
-        let lang = req_lang(&next);
-        match settings_data(&app, &lang, choice.clone()) {
-            Ok(data) => {
-                let mut resp = render(&next, "settings_body.html", &data);
-                if let Ok(value) = cookie.parse() {
-                    resp.headers_mut().insert(header::SET_COOKIE, value);
-                }
-                resp
-            }
-            Err(e) => e.into_html(&headers),
-        }
-    } else {
-        Response::builder()
-            .status(StatusCode::SEE_OTHER)
-            .header(header::LOCATION, "/settings")
-            .header(header::SET_COOKIE, cookie)
-            .body(Body::empty())
-            .unwrap()
-    }
-}
-
-// ---------- readiness ----------
 
 #[derive(Debug, Default, Serialize)]
 pub struct ReadinessData {
@@ -3978,8 +3431,8 @@ pub fn readiness_data(app: &App, lang: &str, id: &str) -> OpResult<ReadinessData
         }
         Err(e) => return Err(OpError::internal(&e)),
     }
-    data.total_label = crate::render::dur(data.total_minutes);
-    data.last7_label = crate::render::dur(data.last7_minutes);
+    data.total_label = crate::i18n::dur(data.total_minutes);
+    data.last7_label = crate::i18n::dur(data.last7_minutes);
     // Mean confidence trend of this audition's studied sessions.
     match app.audition_conf_rows(c.id) {
         Ok(rows) => {
@@ -4021,19 +3474,6 @@ pub fn readiness_data(app: &App, lang: &str, id: &str) -> OpResult<ReadinessData
     Ok(data)
 }
 
-pub async fn handle_readiness(
-    State(app): State<Shared>,
-    headers: HeaderMap,
-    Path(id): Path<String>,
-) -> Response {
-    match readiness_data(&app, &req_lang(&headers), &id) {
-        Ok(data) => render(&headers, "readiness.html", &data),
-        Err(e) => e.into_html(&headers),
-    }
-}
-
-// ---------- mocks ----------
-
 #[derive(Debug, Default, Serialize)]
 pub struct MockSetupData {
     #[serde(rename = "Title")]
@@ -4056,17 +3496,6 @@ pub fn mock_setup_data(app: &App, lang: &str, id: &str) -> OpResult<MockSetupDat
         audition: c,
         rounds,
     })
-}
-
-pub async fn handle_mock_setup(
-    State(app): State<Shared>,
-    headers: HeaderMap,
-    Path(id): Path<String>,
-) -> Response {
-    match mock_setup_data(&app, &req_lang(&headers), &id) {
-        Ok(data) => render(&headers, "mock_setup.html", &data),
-        Err(e) => e.into_html(&headers),
-    }
 }
 
 /// Validate the optional round of a new mock. The round
@@ -4094,24 +3523,7 @@ pub fn validate_round(
     Ok(Some(id))
 }
 
-/// Parse and validate the optional round of a new mock form.
-pub fn mock_round_id(
-    app: &App,
-    lang: &str,
-    form: &FormData,
-    audition_id: i64,
-) -> OpResult<Option<i64>> {
-    let raw = form.get("round_id").trim();
-    if raw.is_empty() {
-        return Ok(None);
-    }
-    let Ok(id) = raw.parse::<i64>() else {
-        return Err(OpError::bad_request(lang, "bad_round", "err.bad_round"));
-    };
-    validate_round(app, lang, Some(id), audition_id)
-}
-
-/// One mock creation request, the shape both interfaces send.
+/// One mock creation request, as the API sends it.
 pub struct MockInput {
     pub round_id: Option<i64>,
     pub best_only: bool,
@@ -4172,56 +3584,6 @@ pub fn create_mock(
     Ok((c, mock_id))
 }
 
-pub async fn handle_mock_create(
-    State(app): State<Shared>,
-    Path(id): Path<String>,
-    req: axum::extract::Request,
-) -> Response {
-    // The audition resolves before the body is read, as
-    // before, then the round.
-    let lang = req_lang(req.headers());
-    if let Err(e) = app.audition_or_err(&lang, &id, &today_str()) {
-        return e.into_html(req.headers());
-    }
-    let (headers, _q, form) = match form_of(req).await {
-        Ok(v) => v,
-        Err(r) => return r,
-    };
-    let c = match app.audition_or_err(&lang, &id, &today_str()) {
-        Ok(c) => c,
-        Err(e) => return e.into_html(&headers),
-    };
-    let round_id = match mock_round_id(&app, &lang, &form, c.id) {
-        Ok(v) => v,
-        Err(e) => return e.into_html(&headers),
-    };
-    let input = MockInput {
-        round_id,
-        best_only: !form.get("best_only").is_empty(),
-        sample: form.get("mode") == "sample",
-        count: form.get("count").trim().parse::<i64>().ok(),
-        record: !form.get("record").is_empty(),
-    };
-    match create_mock(&app, &lang, &id, &input) {
-        Ok((c, mock_id)) => {
-            if is_hx(&headers) {
-                let resp = mock_run_response(
-                    &app,
-                    &headers,
-                    &c.id.to_string(),
-                    &mock_id.to_string(),
-                    true,
-                )
-                .await;
-                push_url(resp, &format!("/auditions/{}/mock/{}", c.id, mock_id))
-            } else {
-                see_other(&format!("/auditions/{}/mock/{}", c.id, mock_id))
-            }
-        }
-        Err(e) => e.into_html(&headers),
-    }
-}
-
 #[derive(Debug, Default, Serialize)]
 pub struct MockRunData {
     #[serde(rename = "Title")]
@@ -4253,14 +3615,6 @@ pub struct MockRunData {
     pub last_step: bool,
     #[serde(rename = "MeanLabel")]
     pub mean_label: String,
-}
-
-pub async fn handle_mock_run(
-    State(app): State<Shared>,
-    headers: HeaderMap,
-    Path((id, mock_id_raw)): Path<(String, String)>,
-) -> Response {
-    mock_run_response(&app, &headers, &id, &mock_id_raw, false).await
 }
 
 /// Assemble the mock run view data. With an audition id
@@ -4340,27 +3694,6 @@ pub fn mock_run_data(
     Ok(data)
 }
 
-/// The mock run page, or its content fragment.
-pub async fn mock_run_response(
-    app: &App,
-    headers: &HeaderMap,
-    id: &str,
-    mock_id_raw: &str,
-    fragment: bool,
-) -> Response {
-    match mock_run_data(app, &req_lang(headers), Some(id), mock_id_raw) {
-        Ok(data) => {
-            let page = if fragment {
-                "mock_run_content.html"
-            } else {
-                "mock_run.html"
-            };
-            render(headers, page, &data)
-        }
-        Err(e) => e.into_html(headers),
-    }
-}
-
 /// Resolve one mock, checking the audition when named.
 pub fn mock_or_err(
     app: &App,
@@ -4409,49 +3742,6 @@ pub fn rate_mock_item(
     Ok((c, m.id))
 }
 
-pub async fn handle_mock_rate(
-    State(app): State<Shared>,
-    Path((id, mock_id_raw)): Path<(String, String)>,
-    req: axum::extract::Request,
-) -> Response {
-    let (headers, _q, form) = match form_of(req).await {
-        Ok(v) => v,
-        Err(r) => return r,
-    };
-    let lang = req_lang(&headers);
-    if let Err(e) = mock_or_err(&app, &lang, Some(&id), &mock_id_raw) {
-        return e.into_html(&headers);
-    }
-    let Ok(item_id) = form.get("item_id").parse::<i64>() else {
-        return OpError::bad_request(&lang, "bad_item", "err.bad_item").into_html(&headers);
-    };
-    match rate_mock_item(
-        &app,
-        &lang,
-        Some(&id),
-        &mock_id_raw,
-        item_id,
-        form.int("confidence", 0),
-        form.get("note"),
-    ) {
-        Ok((c, mock_id)) => {
-            if is_hx(&headers) {
-                mock_run_response(
-                    &app,
-                    &headers,
-                    &c.id.to_string(),
-                    &mock_id.to_string(),
-                    true,
-                )
-                .await
-            } else {
-                see_other(&format!("/auditions/{}/mock/{}", c.id, mock_id))
-            }
-        }
-        Err(e) => e.into_html(&headers),
-    }
-}
-
 /// Mark one item as skipped: the note marker with no
 /// rating, as study sessions mark a skip. The action serves
 /// the current piece during the run and a rated piece from
@@ -4474,41 +3764,6 @@ pub fn skip_mock_item(
     Ok((c, m.id))
 }
 
-pub async fn handle_mock_skip(
-    State(app): State<Shared>,
-    Path((id, mock_id_raw)): Path<(String, String)>,
-    req: axum::extract::Request,
-) -> Response {
-    let (headers, _q, form) = match form_of(req).await {
-        Ok(v) => v,
-        Err(r) => return r,
-    };
-    let lang = req_lang(&headers);
-    if let Err(e) = mock_or_err(&app, &lang, Some(&id), &mock_id_raw) {
-        return e.into_html(&headers);
-    }
-    let Ok(item_id) = form.get("item_id").parse::<i64>() else {
-        return OpError::bad_request(&lang, "bad_item", "err.bad_item").into_html(&headers);
-    };
-    match skip_mock_item(&app, &lang, Some(&id), &mock_id_raw, item_id) {
-        Ok((c, mock_id)) => {
-            if is_hx(&headers) {
-                mock_run_response(
-                    &app,
-                    &headers,
-                    &c.id.to_string(),
-                    &mock_id.to_string(),
-                    true,
-                )
-                .await
-            } else {
-                see_other(&format!("/auditions/{}/mock/{}", c.id, mock_id))
-            }
-        }
-        Err(e) => e.into_html(&headers),
-    }
-}
-
 /// Delete one mock. Its recordings stay, unlinked.
 pub fn delete_mock(
     app: &App,
@@ -4526,26 +3781,6 @@ pub fn delete_mock(
     eprintln!("event mock deleted id={} audition={}", m.id, c.id);
     Ok(c)
 }
-
-pub async fn handle_mock_delete(
-    State(app): State<Shared>,
-    headers: HeaderMap,
-    Path((id, mock_id_raw)): Path<(String, String)>,
-) -> Response {
-    match delete_mock(&app, &req_lang(&headers), Some(&id), &mock_id_raw) {
-        Ok(c) => {
-            if is_hx(&headers) {
-                let resp = audition_detail_response(&app, &headers, &c.id.to_string(), true).await;
-                push_url(resp, &format!("/auditions/{}", c.id))
-            } else {
-                see_other(&format!("/auditions/{}", c.id))
-            }
-        }
-        Err(e) => e.into_html(&headers),
-    }
-}
-
-// ---------- recordings ----------
 
 /// Resolve the mock item a take claims to belong to. The item
 /// must be an item of this very piece; anything else is ignored.
@@ -4578,7 +3813,7 @@ pub struct UploadParts {
 }
 
 /// Read one recording upload body. The audio part caps at
-/// 64 MiB, as the HTML upload always did.
+/// 64 MiB.
 pub async fn parse_upload(app: &Shared, req: axum::extract::Request) -> OpResult<UploadParts> {
     let mut multipart = axum::extract::Multipart::from_request(req, app)
         .await
@@ -4720,33 +3955,6 @@ pub fn store_recording(
     }
 }
 
-pub async fn handle_upload_recording(
-    State(app): State<Shared>,
-    headers: HeaderMap,
-    Path(id): Path<String>,
-    req: axum::extract::Request,
-) -> Response {
-    // The piece is resolved before the multipart body is read,
-    // so an unknown piece answers 404 even on a malformed upload.
-    let lang = req_lang(&headers);
-    let p = match app.piece_or_err(&lang, &id) {
-        Ok(p) => p,
-        Err(e) => return e.into_html(&headers),
-    };
-    let parts = match parse_upload(&app, req).await {
-        Ok(v) => v,
-        Err(e) => return text_error(e.status, &e.message),
-    };
-    match store_recording(&app, &lang, &p, parts) {
-        Ok(rec) => Response::builder()
-            .status(StatusCode::OK)
-            .header(header::CONTENT_TYPE, "application/json")
-            .body(Body::from(format!("{{\"id\":{}}}", rec.id)))
-            .unwrap(),
-        Err(e) => text_error(e.status, &e.message),
-    }
-}
-
 /// Stream one recording with range support, so the player can seek.
 pub fn serve_recording_file(
     app: &App,
@@ -4800,20 +4008,6 @@ pub fn serve_recording_file(
         .unwrap()
 }
 
-pub async fn handle_recording_audio(
-    State(app): State<Shared>,
-    headers: HeaderMap,
-    Path(id): Path<String>,
-) -> Response {
-    let Ok(rec_id) = id.parse::<i64>() else {
-        return not_found();
-    };
-    match app.recording_by_id(rec_id) {
-        Ok(rec) => serve_recording_file(&app, &headers, &rec),
-        Err(_) => not_found(),
-    }
-}
-
 /// Resolve one recording by its path id.
 pub fn recording_or_err(
     app: &App,
@@ -4848,23 +4042,6 @@ pub fn delete_recording(
     Ok(rec)
 }
 
-pub async fn handle_delete_recording(
-    State(app): State<Shared>,
-    headers: HeaderMap,
-    Path(id): Path<String>,
-) -> Response {
-    match delete_recording(&app, &req_lang(&headers), &id) {
-        Ok(rec) => {
-            if is_hx(&headers) {
-                piece_detail_response(&app, &headers, &rec.piece_id.to_string(), "", true).await
-            } else {
-                see_other(&format!("/diary/piece/{}", rec.piece_id))
-            }
-        }
-        Err(e) => e.into_html(&headers),
-    }
-}
-
 /// Share one recording: mint its token when it has none,
 /// keep the existing one otherwise.
 pub fn share_recording(
@@ -4886,23 +4063,6 @@ pub fn share_recording(
     Ok(rec)
 }
 
-pub async fn handle_share_recording(
-    State(app): State<Shared>,
-    headers: HeaderMap,
-    Path(id): Path<String>,
-) -> Response {
-    match share_recording(&app, &req_lang(&headers), &id) {
-        Ok(rec) => {
-            if is_hx(&headers) {
-                piece_detail_response(&app, &headers, &rec.piece_id.to_string(), "", true).await
-            } else {
-                see_other(&format!("/diary/piece/{}", rec.piece_id))
-            }
-        }
-        Err(e) => e.into_html(&headers),
-    }
-}
-
 /// Revoke the share token of one recording.
 pub fn revoke_share(app: &App, lang: &str, raw_id: &str) -> OpResult<crate::recordings::Recording> {
     let mut rec = recording_or_err(app, lang, raw_id)?;
@@ -4916,23 +4076,6 @@ pub fn revoke_share(app: &App, lang: &str, raw_id: &str) -> OpResult<crate::reco
     eprintln!("event recording share revoked id={}", rec.id);
     rec.share_token = String::new();
     Ok(rec)
-}
-
-pub async fn handle_revoke_share(
-    State(app): State<Shared>,
-    headers: HeaderMap,
-    Path(id): Path<String>,
-) -> Response {
-    match revoke_share(&app, &req_lang(&headers), &id) {
-        Ok(rec) => {
-            if is_hx(&headers) {
-                piece_detail_response(&app, &headers, &rec.piece_id.to_string(), "", true).await
-            } else {
-                see_other(&format!("/diary/piece/{}", rec.piece_id))
-            }
-        }
-        Err(e) => e.into_html(&headers),
-    }
 }
 
 /// The public player page behind a share token. The token is the
@@ -4951,7 +4094,7 @@ pub async fn handle_shared_page(State(app): State<Shared>, Path(token): Path<Str
         title += &format!(" · {}", p.movement);
     }
     let html =
-        crate::recordings::share_page_html(&title, &crate::render::date_dmy(&rec.taken_on), &token);
+        crate::recordings::share_page_html(&title, &crate::i18n::date_dmy(&rec.taken_on), &token);
     Response::builder()
         .status(StatusCode::OK)
         .header(header::CONTENT_TYPE, "text/html; charset=utf-8")
@@ -4971,27 +4114,6 @@ pub async fn handle_shared_audio(
 }
 
 // ---------- static files ----------
-
-pub async fn handle_static(Path(path): Path<String>) -> Response {
-    let clean = path.trim_start_matches('/');
-    let Some(file) = crate::render::StaticFiles::get(clean) else {
-        return not_found();
-    };
-    let content_type = match clean.rsplit('.').next() {
-        Some("css") => "text/css; charset=utf-8",
-        Some("js") => "text/javascript; charset=utf-8",
-        Some("svg") => "image/svg+xml",
-        Some("png") => "image/png",
-        Some("ico") => "image/x-icon",
-        Some("webmanifest") => "application/manifest+json",
-        _ => "application/octet-stream",
-    };
-    Response::builder()
-        .status(StatusCode::OK)
-        .header(header::CONTENT_TYPE, content_type)
-        .body(Body::from(file.data.into_owned()))
-        .unwrap()
-}
 
 /// Directory holding the React app build, served on the root
 /// paths since the cutover phase. The image carries the build
@@ -5132,18 +4254,6 @@ fn legacy_get(to: &'static str) -> axum::routing::MethodRouter<Shared> {
     )
 }
 
-fn legacy_post(to: &'static str) -> axum::routing::MethodRouter<Shared> {
-    axum::routing::post(
-        move |Path(params): Path<HashMap<String, String>>, uri: axum::http::Uri| async move {
-            redirect(
-                StatusCode::PERMANENT_REDIRECT,
-                &fill_path(to, &params, uri.query().unwrap_or("")),
-                false,
-            )
-        },
-    )
-}
-
 /// Legacy Italian GET paths, kept as permanent redirects so old
 /// bookmarks keep working. The POST forwards dropped at the
 /// cutover (spec Q-8): no form posts to them after the port.
@@ -5167,14 +4277,10 @@ fn fallback_404(headers: HeaderMap, uri: axum::http::Uri) -> Response {
     }
 }
 
-/// Build the production route table after the cutover: the
-/// React app on the root paths, the JSON API, the public share
-/// routes, the legacy GET redirects, and the /app/ redirects.
-/// The HTML interface no longer serves; its handlers stay in
-/// the tree, unmounted, until the retire phase removes them
-/// with the templates. The embedded /static/ files stay until
-/// then too, so an installed manifest instance keeps its icons
-/// while it updates to the app manifest at the root.
+/// Build the production route table: the React app on the root
+/// paths, the JSON API, the public share routes, the legacy GET
+/// redirects, and the /app/ redirects. No other path falls back
+/// to the app entry.
 pub fn router(app: Shared) -> axum::Router {
     router_with_app_dir(app, app_dir())
 }
@@ -5202,7 +4308,6 @@ pub fn router_with_app_dir(app: Shared, dir: std::path::PathBuf) -> axum::Router
         .route("/icon-monochrome-512.png", get(handle_app_asset))
         .with_state(Arc::new(dir));
     let mut r = axum::Router::new()
-        .route("/static/{*path}", get(handle_static))
         .route("/app", get(handle_app_redirect_root))
         .route("/app/", get(handle_app_redirect_root))
         .route("/app/{*path}", get(handle_app_redirect))
@@ -5213,83 +4318,6 @@ pub fn router_with_app_dir(app: Shared, dir: std::path::PathBuf) -> axum::Router
     }
     r.with_state(app.clone())
         .merge(spa)
-        .merge(crate::api::router(app))
-        .fallback(
-            |headers: HeaderMap, uri: axum::http::Uri| async move { fallback_404(headers, uri) },
-        )
-}
-
-/// The pre-cutover HTML route table, pages, form posts, and
-/// legacy POST forwards included. Production no longer mounts
-/// it; the route tests keep it exercised until the retire
-/// phase deletes the HTML handlers and their tests together.
-pub fn html_router(app: Shared) -> axum::Router {
-    use axum::routing::{get, post};
-    let mut r = axum::Router::new()
-        .route("/static/{*path}", get(handle_static))
-        .route("/", get(handle_today))
-        .route("/availability", post(handle_add_availability))
-        .route("/availability/delete", post(handle_del_availability))
-        .route("/session", post(handle_session))
-        .route("/session/skip", post(handle_skip_session))
-        .route("/pieces", get(handle_pieces))
-        .route("/pieces/{id}/baseline", post(handle_set_baseline))
-        .route("/pieces/{id}/recordings", post(handle_upload_recording))
-        .route("/auditions", get(handle_auditions))
-        .route("/auditions/reorder", post(handle_reorder_auditions))
-        .route("/auditions/{id}", get(handle_audition_detail))
-        .route("/auditions/{id}/enrollment", post(handle_toggle_enrollment))
-        .route(
-            "/auditions/{id}/mock",
-            get(handle_mock_setup).post(handle_mock_create),
-        )
-        .route("/auditions/{id}/mock/{mockID}", get(handle_mock_run))
-        .route("/auditions/{id}/mock/{mockID}/rate", post(handle_mock_rate))
-        .route("/auditions/{id}/mock/{mockID}/skip", post(handle_mock_skip))
-        .route(
-            "/auditions/{id}/mock/{mockID}/delete",
-            post(handle_mock_delete),
-        )
-        .route("/auditions/{id}/readiness", get(handle_readiness))
-        .route("/diary", get(handle_diary))
-        .route("/diary/day/{date}", get(handle_diary_day))
-        .route("/diary/piece/{id}", get(handle_piece_detail))
-        .route("/settings", get(handle_settings).post(handle_save_settings))
-        .route("/settings/language", post(handle_set_language))
-        .route("/recordings/{id}/audio", get(handle_recording_audio))
-        .route("/recordings/{id}/delete", post(handle_delete_recording))
-        .route("/recordings/{id}/share", post(handle_share_recording))
-        .route("/recordings/{id}/share/revoke", post(handle_revoke_share))
-        .route("/share/{token}", get(handle_shared_page))
-        .route("/share/{token}/audio", get(handle_shared_audio));
-    for (pattern, to) in LEGACY_GET {
-        r = r.route(pattern, legacy_get(to));
-    }
-    let legacy_post_forwards: [(&str, &str); 16] = [
-        ("/pezzi", "/pieces"),
-        ("/pezzi/{id}/modifica", "/pieces/{id}/edit"),
-        ("/pezzi/{id}/valutazione", "/pieces/{id}/baseline"),
-        ("/pezzi/{id}/archivia", "/pieces/{id}/archive"),
-        ("/pezzi/{id}/ripristina", "/pieces/{id}/restore"),
-        ("/concorsi", "/auditions"),
-        ("/concorsi/{id}", "/auditions/{id}"),
-        ("/concorsi/{id}/link", "/auditions/{id}/links"),
-        (
-            "/concorsi/{id}/link/{linkID}/elimina",
-            "/auditions/{id}/links/{linkID}/delete",
-        ),
-        ("/concorsi/{id}/archivia", "/auditions/{id}/archive"),
-        ("/concorsi/{id}/ripristina", "/auditions/{id}/restore"),
-        ("/disponibilita", "/availability"),
-        ("/disponibilita/elimina", "/availability/delete"),
-        ("/sessione", "/session"),
-        ("/sessione/salta", "/session/skip"),
-        ("/impostazioni", "/settings"),
-    ];
-    for (pattern, to) in legacy_post_forwards {
-        r = r.route(pattern, legacy_post(to));
-    }
-    r.with_state(app.clone())
         .merge(crate::api::router(app))
         .fallback(
             |headers: HeaderMap, uri: axum::http::Uri| async move { fallback_404(headers, uri) },
@@ -5338,11 +4366,13 @@ mod tests {
     }
 
     #[test]
-    fn form_merging_body_wins() {
-        let form = FormData::merged(b"a=body&b=1", "a=query&c=2");
-        assert_eq!(form.get("a"), "body");
+    fn query_params_decode_values() {
+        let form = QueryParams::parse("q=a+b%20c&b=1&bare&bad=%zz&trail=%2");
+        assert_eq!(form.get("q"), "a b c");
         assert_eq!(form.get("b"), "1");
-        assert_eq!(form.get("c"), "2");
+        assert_eq!(form.get("bare"), "");
+        assert_eq!(form.get("bad"), "%zz");
+        assert_eq!(form.get("trail"), "%2");
         assert_eq!(form.int("missing", 7), 7);
         assert_eq!(form.int("b", 0), 1);
     }
@@ -5504,14 +4534,12 @@ mod tests {
     }
 
     #[test]
-    fn error_and_render_helpers() {
+    fn error_helpers() {
         let resp = err500(&"boom");
         assert_eq!(resp.status(), StatusCode::INTERNAL_SERVER_ERROR);
-        let headers = HeaderMap::new();
-        let resp = render(&headers, "no-such-page.html", serde_json::json!({}));
-        assert_eq!(resp.status(), StatusCode::INTERNAL_SERVER_ERROR);
-        let resp = render(&headers, "layout.html", serde_json::json!({}));
-        assert_eq!(resp.status(), StatusCode::OK);
+        assert_eq!(not_found().status(), StatusCode::NOT_FOUND);
+        let resp = redirect(StatusCode::MOVED_PERMANENTLY, "/pieces?a=1&b=<2>", true);
+        assert_eq!(resp.status(), StatusCode::MOVED_PERMANENTLY);
     }
 
     #[test]
@@ -5548,11 +4576,10 @@ mod tests {
 
     #[test]
     fn form_value_edges() {
-        let form = FormData::query_only("n=abc&m=&ids=1&ids=x&ids=3&ids=2");
+        let form = QueryParams::parse("n=abc&m=&ids=1&ids=3");
         assert_eq!(form.int("n", 9), 9);
         assert_eq!(form.int("m", 9), 9);
-        assert_eq!(form.ids("ids"), vec![1, 3, 2]);
-        assert_eq!(form.get_all("ids"), vec!["1", "x", "3", "2"]);
+        assert_eq!(form.get("ids"), "1");
         assert_eq!(path_id("0"), None);
         assert_eq!(path_id("-3"), None);
         assert_eq!(path_id("7"), Some(7));
@@ -5566,9 +4593,9 @@ mod tests {
         let a1 = seed_audition(&app, "2027-01-08", 3);
         let p1 = seed_piece(&app, 3);
         let p2 = seed_piece(&app, 3);
-        assert!(app.piece_or_404(&p1.to_string()).is_ok());
-        assert!(app.piece_or_404("abc").is_err());
-        assert!(app.piece_or_404("999").is_err());
+        assert!(app.piece_or_err("en", &p1.to_string()).is_ok());
+        assert!(app.piece_or_err("en", "abc").is_err());
+        assert!(app.piece_or_err("en", "999").is_err());
         assert!(app.audition_or_404(&a1.to_string(), "2026-10-20").is_ok());
         assert!(app.audition_or_404("0", "2026-10-20").is_err());
         assert!(app.audition_or_404("999", "2026-10-20").is_err());

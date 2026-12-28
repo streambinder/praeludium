@@ -11,8 +11,8 @@ use std::sync::Mutex;
 
 pub type Result<T> = rusqlite::Result<T>;
 
-/// Serialize an optional integer the way Go templates read a
-/// sql.NullInt64: an object with Valid and Int64 fields.
+/// Serialize an optional integer as an object with Valid and
+/// Int64 fields, the shape the domain data has always carried.
 pub fn ser_null_i64<S: serde::Serializer>(
     v: &Option<i64>,
     s: S,
