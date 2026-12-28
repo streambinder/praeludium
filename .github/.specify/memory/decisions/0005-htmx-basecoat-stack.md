@@ -2,9 +2,10 @@
 
 ## Status
 
-Proposed on 2026-12-27. The owner ratifies or
-rejects the fleet standard after the live migration
-report of cycle 021.
+Proposed on 2026-12-27. Superseded for Praeludium
+by decision 0007 on 2026-12-28. The fleet standard
+question stays open until the owner verdict after
+the cycle 023 cutover.
 
 ## Context and Problem Statement
 

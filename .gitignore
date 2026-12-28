@@ -1,6 +1,9 @@
 /praeludium
-/target
+/backend/target
+/app/node_modules
+/app/dist
 *.db
 *.db-wal
 *.db-shm
 .DS_Store
+*.tsbuildinfo

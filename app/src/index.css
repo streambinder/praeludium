@@ -1,0 +1,116 @@
+@import "@fontsource-variable/fraunces";
+@import "@fontsource-variable/inter";
+@import "tailwindcss";
+
+@custom-variant dark (&:is(.dark *));
+
+:root {
+  --bg: #f6f3ec;
+  --card: #fffdf8;
+  --ink: #211c15;
+  --ink-soft: #57503f;
+  --ink-muted: #7d7260;
+  --line: #e8e0cf;
+  --brand: #8a5a2e;
+  --accent-deep: #6e4522;
+  --accent-bright: #c08b4d;
+  --gold: #d9a95e;
+  --done: #2a7147;
+  --pin: #a64e1c;
+  --danger: #a83a2e;
+  --radius: 1.125rem;
+  --font-display: "Fraunces Variable", georgia, "Times New Roman", serif;
+  --font-body:
+    "Inter Variable", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --background: var(--bg);
+  --foreground: var(--ink);
+  --card-foreground: var(--ink);
+  --popover: var(--card);
+  --popover-foreground: var(--ink);
+  --primary: var(--accent-deep);
+  --primary-foreground: #fdf6ec;
+  --secondary: #f1e9da;
+  --secondary-foreground: var(--accent-deep);
+  --muted: #f1e9da;
+  --muted-foreground: var(--ink-muted);
+  --accent: #f1e9da;
+  --accent-foreground: var(--ink);
+  --destructive: var(--danger);
+  --border: var(--line);
+  --input: var(--line);
+  --ring: var(--accent-bright);
+  color-scheme: light;
+}
+
+.dark {
+  --bg: #171310;
+  --card: #221c16;
+  --ink: #f2ead9;
+  --ink-soft: #d8cbb2;
+  --ink-muted: #b3a58c;
+  --line: #3d3327;
+  --brand: #d9a95e;
+  --accent-deep: #e8c07a;
+  --accent-bright: #c08b4d;
+  --gold: #d9a95e;
+  --done: #7fc79b;
+  --pin: #e08a4e;
+  --danger: #e08a7a;
+  --muted: #2e261c;
+  --accent: #2e261c;
+  --secondary: #2e261c;
+  --secondary-foreground: var(--accent-deep);
+  --primary: #96652f;
+  --primary-foreground: #fff8ec;
+  color-scheme: dark;
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --font-sans: var(--font-body);
+  --font-display: var(--font-display);
+  --radius-lg: var(--radius);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-sm: calc(var(--radius) - 4px);
+}
+
+@layer base {
+  * {
+    @apply border-border;
+  }
+
+  body {
+    @apply bg-background font-sans text-foreground;
+    margin: 0;
+    min-height: 100vh;
+    background:
+      radial-gradient(
+        1100px 480px at 85% -120px,
+        rgb(217 169 94 / 16%),
+        transparent 60%
+      ),
+      radial-gradient(
+        900px 520px at -10% 8%,
+        rgb(138 90 46 / 8%),
+        transparent 55%
+      ),
+      var(--bg);
+  }
+}

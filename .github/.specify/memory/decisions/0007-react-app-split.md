@@ -1,0 +1,88 @@
+# React Application with Generated REST Client
+
+## Status
+
+Accepted on 2026-12-28 with cycle 023. This record
+supersedes decision 0005 for Praeludium. The fleet
+question stays open: the owner verdict on the other
+web surfaces comes after the cutover and live use.
+
+## Context and Problem Statement
+
+Cycle 021 proved htmx 4 and Basecoat live on the
+whole interface. The owner then compared the client
+framework options on this surface and asked to try
+the port on Praeludium itself, with a redesign of
+the interface at unchanged functionality. The
+comparison covered Datastar, Svelte, React, web
+components, hand-written code, React with Protobuf
+RPC, and React with REST and a generated OpenAPI
+client.
+
+## Considered Options
+
+1. Stay on htmx 4 and Basecoat. Live, verified, and
+   cheap to maintain. The cost is the interaction
+   ceiling of partial swaps and no shared components
+   with future React surfaces.
+2. Svelte 5 with the same REST contract. Smaller
+   bundle, lighter authoring, smaller ecosystem for
+   charts, tables, and components.
+3. React with Protobuf and ConnectRPC. Stronger
+   contract and native streaming. The cost is the
+   loss of HTTP semantics, a heavier toolchain,
+   awkward file transfer, and a pre-1.0 Rust
+   implementation.
+4. React with REST and a client generated from
+   OpenAPI. Instant interaction, shared components,
+   the React ecosystem, and a generated client that
+   removes the class of errors where frontend and
+   backend disagree on the wire.
+
+## Decision Outcome
+
+Chosen option: option 4, in cycle 023 as a multi-PR
+port beside the live interface. The repository
+splits into `backend/` and `app/`. The backend
+exposes JSON REST under `/api/` and generates the
+OpenAPI document from its code with utoipa. The app
+generates its client from the document with Hey
+API. Continuous integration regenerates both and
+fails on drift. The app is React with Vite,
+TypeScript, React Router, TanStack Query, and
+shadcn/ui on Radix with Tailwind CSS at build time.
+
+Owner directives carried into the port: reuse the
+library built-ins as much as possible, customize
+only the palette and the font, defaults carry every
+component the library covers. The cycle 021 asset
+rule, third-party assets from a network wherever
+possible, ends for this surface: a build-time
+framework bundles its assets, and the fonts bundle
+with the app, one origin, no third-party request at
+runtime.
+
+## Consequences
+
+- Positive: one component vocabulary for future
+  React surfaces, typed calls end-to-end, charts
+  and drag from maintained libraries.
+- Positive: the port runs beside the live
+  interface, the cutover flips only at full parity,
+  and the rollback is the previous image on the
+  same data because no schema change rides the
+  cycle.
+- Negative: a Node build and the npm ecosystem enter
+  the repository. Lockfile, Dependabot, and the
+  bundle budget keep them honest.
+- Negative: routing, state, and types duplicate on
+  the client, and the first paint waits for
+  JavaScript. Route splitting and the measured
+  budget bound the cost before cutover.
+- Negative: the OpenAPI document derives from code,
+  so a stale document generates a lying client. The
+  drift check is required, not optional.
+- Neutral: the share page stays server-rendered
+  minimal HTML. Authentication stays in the proxy.
+  The mobile application stays outside this
+  web-surface standard.
