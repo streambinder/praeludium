@@ -4993,9 +4993,9 @@ pub async fn handle_static(Path(path): Path<String>) -> Response {
         .unwrap()
 }
 
-/// Directory holding the React app build, served in parallel
-/// under /app/ until the cutover phase. The image carries the
-/// build at /app-dist; local runs point the variable at app/dist.
+/// Directory holding the React app build, served on the root
+/// paths since the cutover phase. The image carries the build
+/// at /app-dist; local runs point the variable at app/dist.
 pub fn app_dir() -> std::path::PathBuf {
     let dir = std::env::var("PRAELUDIUM_APP_DIR").unwrap_or_default();
     if dir.is_empty() {
@@ -5005,28 +5005,20 @@ pub fn app_dir() -> std::path::PathBuf {
     }
 }
 
-/// Resolve one /app/ path inside the build directory. Client
-/// routes fall back to the entry document; missing assets and
-/// traversal attempts resolve to nothing.
-pub fn app_file(dir: &std::path::Path, path: &str) -> Option<std::path::PathBuf> {
+/// Resolve one asset path inside the build directory. Only a
+/// real file resolves: a missing asset and a traversal attempt
+/// resolve to nothing, never to the entry document.
+pub fn app_asset_file(dir: &std::path::Path, path: &str) -> Option<std::path::PathBuf> {
     let clean = path.trim_matches('/');
-    if clean.split('/').any(|part| part == ".." || part == ".") {
+    if clean.is_empty() || clean.split('/').any(|part| part == ".." || part == ".") {
         return None;
     }
-    let candidate = if clean.is_empty() {
-        dir.join("index.html")
-    } else {
-        dir.join(clean)
-    };
+    let candidate = dir.join(clean);
     if candidate.is_file() {
-        return Some(candidate);
+        Some(candidate)
+    } else {
+        None
     }
-    let last = clean.rsplit('/').next().unwrap_or("");
-    if last.contains('.') {
-        return None;
-    }
-    let index = dir.join("index.html");
-    if index.is_file() { Some(index) } else { None }
 }
 
 pub fn app_content_type(path: &std::path::Path) -> &'static str {
@@ -5045,19 +5037,8 @@ pub fn app_content_type(path: &std::path::Path) -> &'static str {
     }
 }
 
-pub async fn handle_app_root() -> Response {
-    handle_app_path("").await
-}
-
-pub async fn handle_app(Path(path): Path<String>) -> Response {
-    handle_app_path(&path).await
-}
-
-async fn handle_app_path(path: &str) -> Response {
-    let Some(file) = app_file(&app_dir(), path) else {
-        return not_found();
-    };
-    let Ok(bytes) = std::fs::read(&file) else {
+fn serve_app_file(file: &std::path::Path) -> Response {
+    let Ok(bytes) = std::fs::read(file) else {
         return not_found();
     };
     let immutable = file
@@ -5066,7 +5047,7 @@ async fn handle_app_path(path: &str) -> Response {
         .is_some_and(|name| name == "assets");
     Response::builder()
         .status(StatusCode::OK)
-        .header(header::CONTENT_TYPE, app_content_type(&file))
+        .header(header::CONTENT_TYPE, app_content_type(file))
         .header(
             header::CACHE_CONTROL,
             if immutable {
@@ -5077,6 +5058,48 @@ async fn handle_app_path(path: &str) -> Response {
         )
         .body(Body::from(bytes))
         .unwrap()
+}
+
+/// The app entry document, on every client route.
+pub async fn handle_app_entry(State(dir): State<Arc<std::path::PathBuf>>) -> Response {
+    let index = dir.join("index.html");
+    if index.is_file() {
+        serve_app_file(&index)
+    } else {
+        not_found()
+    }
+}
+
+/// One build asset or root file (manifest, icons, favicon).
+/// A missing file is a 404, never the entry document.
+pub async fn handle_app_asset(
+    State(dir): State<Arc<std::path::PathBuf>>,
+    uri: axum::http::Uri,
+) -> Response {
+    match app_asset_file(&dir, uri.path()) {
+        Some(file) => serve_app_file(&file),
+        None => not_found(),
+    }
+}
+
+/// The parallel /app/ surface of the previous phase redirects
+/// permanently to the equivalent root path, query kept.
+pub async fn handle_app_redirect(Path(path): Path<String>, uri: axum::http::Uri) -> Response {
+    let clean = path.trim_matches('/');
+    let mut to = if clean.is_empty() {
+        "/".to_string()
+    } else {
+        format!("/{clean}")
+    };
+    if let Some(query) = uri.query() {
+        to += "?";
+        to += query;
+    }
+    redirect(StatusCode::MOVED_PERMANENTLY, &to, true)
+}
+
+pub async fn handle_app_redirect_root(uri: axum::http::Uri) -> Response {
+    handle_app_redirect(Path(String::new()), uri).await
 }
 
 // ---------- router ----------
@@ -5121,16 +5144,89 @@ fn legacy_post(to: &'static str) -> axum::routing::MethodRouter<Shared> {
     )
 }
 
-/// Build the full route table, including the legacy Italian paths
-/// kept as permanent redirects so old bookmarks and cached pages
-/// keep working.
+/// Legacy Italian GET paths, kept as permanent redirects so old
+/// bookmarks keep working. The POST forwards dropped at the
+/// cutover (spec Q-8): no form posts to them after the port.
+const LEGACY_GET: [(&str, &str); 9] = [
+    ("/pezzi", "/pieces"),
+    ("/pezzi/{id}/modifica", "/pieces/{id}/edit"),
+    ("/concorsi", "/auditions"),
+    ("/concorsi/{id}", "/auditions/{id}"),
+    ("/concorsi/{id}/modifica", "/auditions/{id}/edit"),
+    ("/diario", "/diary"),
+    ("/diario/giorno/{date}", "/diary/day/{date}"),
+    ("/diario/pezzo/{id}", "/diary/piece/{id}"),
+    ("/impostazioni", "/settings"),
+];
+
+fn fallback_404(headers: HeaderMap, uri: axum::http::Uri) -> Response {
+    if uri.path() == "/api" || uri.path().starts_with("/api/") {
+        crate::api::error_response(OpError::not_found(&req_lang(&headers)))
+    } else {
+        not_found()
+    }
+}
+
+/// Build the production route table after the cutover: the
+/// React app on the root paths, the JSON API, the public share
+/// routes, the legacy GET redirects, and the /app/ redirects.
+/// The HTML interface no longer serves; its handlers stay in
+/// the tree, unmounted, until the retire phase removes them
+/// with the templates. The embedded /static/ files stay until
+/// then too, so an installed manifest instance keeps its icons
+/// while it updates to the app manifest at the root.
 pub fn router(app: Shared) -> axum::Router {
+    router_with_app_dir(app, app_dir())
+}
+
+pub fn router_with_app_dir(app: Shared, dir: std::path::PathBuf) -> axum::Router {
+    use axum::routing::get;
+    let spa = axum::Router::new()
+        .route("/", get(handle_app_entry))
+        .route("/pieces", get(handle_app_entry))
+        .route("/auditions", get(handle_app_entry))
+        .route("/auditions/{id}", get(handle_app_entry))
+        .route("/auditions/{id}/readiness", get(handle_app_entry))
+        .route("/auditions/{id}/mock", get(handle_app_entry))
+        .route("/auditions/{id}/mock/{mockID}", get(handle_app_entry))
+        .route("/diary", get(handle_app_entry))
+        .route("/diary/day/{date}", get(handle_app_entry))
+        .route("/diary/piece/{id}", get(handle_app_entry))
+        .route("/settings", get(handle_app_entry))
+        .route("/assets/{*path}", get(handle_app_asset))
+        .route("/favicon.svg", get(handle_app_asset))
+        .route("/manifest.webmanifest", get(handle_app_asset))
+        .route("/icon-192.png", get(handle_app_asset))
+        .route("/icon-512.png", get(handle_app_asset))
+        .route("/icon-maskable-512.png", get(handle_app_asset))
+        .route("/icon-monochrome-512.png", get(handle_app_asset))
+        .with_state(Arc::new(dir));
+    let mut r = axum::Router::new()
+        .route("/static/{*path}", get(handle_static))
+        .route("/app", get(handle_app_redirect_root))
+        .route("/app/", get(handle_app_redirect_root))
+        .route("/app/{*path}", get(handle_app_redirect))
+        .route("/share/{token}", get(handle_shared_page))
+        .route("/share/{token}/audio", get(handle_shared_audio));
+    for (pattern, to) in LEGACY_GET {
+        r = r.route(pattern, legacy_get(to));
+    }
+    r.with_state(app.clone())
+        .merge(spa)
+        .merge(crate::api::router(app))
+        .fallback(
+            |headers: HeaderMap, uri: axum::http::Uri| async move { fallback_404(headers, uri) },
+        )
+}
+
+/// The pre-cutover HTML route table, pages, form posts, and
+/// legacy POST forwards included. Production no longer mounts
+/// it; the route tests keep it exercised until the retire
+/// phase deletes the HTML handlers and their tests together.
+pub fn html_router(app: Shared) -> axum::Router {
     use axum::routing::{get, post};
     let mut r = axum::Router::new()
         .route("/static/{*path}", get(handle_static))
-        .route("/app", get(handle_app_root))
-        .route("/app/", get(handle_app_root))
-        .route("/app/{*path}", get(handle_app))
         .route("/", get(handle_today))
         .route("/availability", post(handle_add_availability))
         .route("/availability/delete", post(handle_del_availability))
@@ -5166,59 +5262,38 @@ pub fn router(app: Shared) -> axum::Router {
         .route("/recordings/{id}/share/revoke", post(handle_revoke_share))
         .route("/share/{token}", get(handle_shared_page))
         .route("/share/{token}/audio", get(handle_shared_audio));
-    // Legacy Italian paths.
-    let legacy: [(&str, &str, bool); 23] = [
-        ("/pezzi", "/pieces", true),
-        ("/pezzi/{id}/modifica", "/pieces/{id}/edit", true),
-        ("/concorsi", "/auditions", true),
-        ("/concorsi/{id}", "/auditions/{id}", true),
-        ("/concorsi/{id}/modifica", "/auditions/{id}/edit", true),
-        ("/diario", "/diary", true),
-        ("/diario/giorno/{date}", "/diary/day/{date}", true),
-        ("/diario/pezzo/{id}", "/diary/piece/{id}", true),
-        ("/impostazioni", "/settings", true),
-        ("/pezzi", "/pieces", false),
-        ("/pezzi/{id}/modifica", "/pieces/{id}/edit", false),
-        ("/pezzi/{id}/valutazione", "/pieces/{id}/baseline", false),
-        ("/pezzi/{id}/archivia", "/pieces/{id}/archive", false),
-        ("/pezzi/{id}/ripristina", "/pieces/{id}/restore", false),
-        ("/concorsi", "/auditions", false),
-        ("/concorsi/{id}", "/auditions/{id}", false),
-        ("/concorsi/{id}/link", "/auditions/{id}/links", false),
+    for (pattern, to) in LEGACY_GET {
+        r = r.route(pattern, legacy_get(to));
+    }
+    let legacy_post_forwards: [(&str, &str); 16] = [
+        ("/pezzi", "/pieces"),
+        ("/pezzi/{id}/modifica", "/pieces/{id}/edit"),
+        ("/pezzi/{id}/valutazione", "/pieces/{id}/baseline"),
+        ("/pezzi/{id}/archivia", "/pieces/{id}/archive"),
+        ("/pezzi/{id}/ripristina", "/pieces/{id}/restore"),
+        ("/concorsi", "/auditions"),
+        ("/concorsi/{id}", "/auditions/{id}"),
+        ("/concorsi/{id}/link", "/auditions/{id}/links"),
         (
             "/concorsi/{id}/link/{linkID}/elimina",
             "/auditions/{id}/links/{linkID}/delete",
-            false,
         ),
-        ("/concorsi/{id}/archivia", "/auditions/{id}/archive", false),
-        (
-            "/concorsi/{id}/ripristina",
-            "/auditions/{id}/restore",
-            false,
-        ),
-        ("/disponibilita", "/availability", false),
-        ("/disponibilita/elimina", "/availability/delete", false),
-        ("/sessione", "/session", false),
+        ("/concorsi/{id}/archivia", "/auditions/{id}/archive"),
+        ("/concorsi/{id}/ripristina", "/auditions/{id}/restore"),
+        ("/disponibilita", "/availability"),
+        ("/disponibilita/elimina", "/availability/delete"),
+        ("/sessione", "/session"),
+        ("/sessione/salta", "/session/skip"),
+        ("/impostazioni", "/settings"),
     ];
-    for (pattern, to, is_get) in legacy {
-        r = if is_get {
-            r.route(pattern, legacy_get(to))
-        } else {
-            r.route(pattern, legacy_post(to))
-        };
+    for (pattern, to) in legacy_post_forwards {
+        r = r.route(pattern, legacy_post(to));
     }
-    r = r
-        .route("/sessione/salta", legacy_post("/session/skip"))
-        .route("/impostazioni", legacy_post("/settings"));
     r.with_state(app.clone())
         .merge(crate::api::router(app))
-        .fallback(|headers: HeaderMap, uri: axum::http::Uri| async move {
-            if uri.path().starts_with("/api/") {
-                crate::api::error_response(OpError::not_found(&req_lang(&headers)))
-            } else {
-                not_found()
-            }
-        })
+        .fallback(
+            |headers: HeaderMap, uri: axum::http::Uri| async move { fallback_404(headers, uri) },
+        )
 }
 
 #[cfg(test)]
@@ -5226,20 +5301,26 @@ mod tests {
     use super::*;
 
     #[test]
-    fn app_file_resolution() {
+    fn app_asset_file_resolution() {
         let dir = std::env::temp_dir().join(format!("praeludium-app-test-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(dir.join("assets")).unwrap();
         std::fs::write(dir.join("index.html"), "entry").unwrap();
         std::fs::write(dir.join("assets/index-abc.js"), "js").unwrap();
-        assert_eq!(app_file(&dir, ""), Some(dir.join("index.html")));
         assert_eq!(
-            app_file(&dir, "assets/index-abc.js"),
+            app_asset_file(&dir, "/assets/index-abc.js"),
             Some(dir.join("assets/index-abc.js"))
         );
-        assert_eq!(app_file(&dir, "auditions/3"), Some(dir.join("index.html")));
-        assert_eq!(app_file(&dir, "assets/missing.js"), None);
-        assert_eq!(app_file(&dir, "../secret"), None);
+        assert_eq!(
+            app_asset_file(&dir, "/index.html"),
+            Some(dir.join("index.html"))
+        );
+        // A client route is not a file: the entry serves only on
+        // the named app routes, never as an asset fallback.
+        assert_eq!(app_asset_file(&dir, "/auditions/3"), None);
+        assert_eq!(app_asset_file(&dir, "/assets/missing.js"), None);
+        assert_eq!(app_asset_file(&dir, "/../secret"), None);
+        assert_eq!(app_asset_file(&dir, "/"), None);
         assert_eq!(
             app_content_type(&dir.join("index.html")),
             "text/html; charset=utf-8"

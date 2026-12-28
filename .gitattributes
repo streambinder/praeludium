@@ -1,0 +1,4 @@
+# Generated files stay committed for reproducibility and
+# are marked as generated: do not edit by hand, regenerate.
+backend/openapi.json linguist-generated=true
+app/src/client/** linguist-generated=true

@@ -7,4 +7,3 @@
 *.db-shm
 .DS_Store
 *.tsbuildinfo
-/backend/openapi.json

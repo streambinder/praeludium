@@ -28,8 +28,8 @@
 
 - [x] T008 `api` module with one handler per
       inventory operation and shared validation
-- [x] T009 utoipa OpenAPI document generated and
-      ignored, Hey API client committed, drift
+- [x] T009 utoipa OpenAPI document and Hey API
+      client committed, marked as generated, drift
       check in CI
 - [x] T010 Route tests per operation, coverage gate,
       drift check proven on a deliberate change
@@ -46,14 +46,18 @@
 - [x] T015 Mock setup and run, diary, settings
 - [x] T016 Parity checklist per surface, bundle
       budget, overflow and contrast gates
-- [ ] T017 Pull request for the phase, owner walk on
+- [x] T017 Pull request for the phase, owner walk on
       the parallel deployment
 
 ## Phase 4 - Cutover
 
-- [ ] T018 Daily-user trial on the parallel app
-- [ ] T019 App on the root paths, legacy GET
-      redirects kept, POST forwards dropped
+- [x] T018 Daily-user trial on the parallel app:
+      skipped by owner decision on 2026-12-28 after
+      the parallel walk, direct cutover
+- [x] T019 App on the root paths, legacy GET
+      redirects kept, POST forwards dropped, /app/
+      permanent redirects to the root, component
+      audit under FR-015 with declared follow-ups
 - [ ] T020 Live verification: checklist, share link,
       manifest, timer across the flip, answer check
 

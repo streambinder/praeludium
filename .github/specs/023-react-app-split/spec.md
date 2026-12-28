@@ -265,11 +265,10 @@ verifies parity on the checklist, not on impressions.
 
 The backend generates the OpenAPI document from its
 code. The app generates its client from the document.
-Continuous integration regenerates both and fails
-when the client differs from the committed client.
-The document itself is a generated artifact and
-stays out of the repository (owner decision,
-2026-12-28).
+Continuous integration fails when either generation
+differs from the committed output. Generated files
+stay committed for reproducibility and carry the
+generated mark (owner rule, 2026-12-28; see FR-016).
 
 **Acceptance Scenarios**:
 
@@ -332,10 +331,10 @@ Backend:
   operation, request and response types with serde,
   and the OpenAPI generation. The recommendation is
   utoipa with its Axum integration; Q-2 decides.
-- The OpenAPI document generates to an ignored
-  file, never committed. A continuous integration
-  job regenerates it and the client and fails when
-  the client differs from the committed client.
+- The OpenAPI document generates to a committed
+  file, marked as generated. A continuous
+  integration job regenerates it and the client
+  and fails on any difference.
 - Validation and error semantics match today: the
   same rules, the same messages, carried in a JSON
   error body with a stable code and a localized
@@ -513,10 +512,10 @@ sits in Q-7 because it changes the update model.
   localized error messages. No domain rule moves to
   the client.
 - **FR-003**: The OpenAPI document generates from
-  backend code to an ignored file and is never
-  committed. The app client generates from the
-  document to committed code. Continuous integration
-  regenerates both and fails on client drift. No hand-written fetch wrapper or
+  backend code to a committed file. The app client
+  generates from the document to committed code.
+  Continuous integration regenerates both and fails
+  on drift. No hand-written fetch wrapper or
   response type duplicates the generated client.
 - **FR-004**: The app covers the parity checklist in
   full before cutover, on the same page paths as
@@ -563,6 +562,38 @@ sits in Q-7 because it changes the update model.
   above. No new feature enters under redesign
   cover. An idea that adds function stops and goes
   to the owner as an option.
+- **FR-015**: Where a React built-in or a
+  battle-tested community component or library
+  covers a need, the app uses it and does not
+  reimplement it custom (owner rule, 2026-12-28).
+  Custom code stays only where no proven
+  equivalent exists, and the pull request declares
+  each remaining custom surface. The cutover audit
+  found the shell already on React Router, TanStack
+  Query, Radix through shadcn/ui, lucide icons, the
+  generated client, and native inputs and details
+  elements. Declared follow-up candidates, wider
+  than a cutover change: statistics and readiness
+  charts to a maintained chart library under Q-6,
+  drag reorder to a maintained drag library, tile
+  tooltips to the Radix tooltip, and the string
+  helper against a maintained i18n library under
+  Q-3. Custom by domain, no proven equivalent:
+  the timer store with its bell and wake lock, the
+  recorder, the preparation map, and the
+  sparkline.
+- **FR-016**: Generatable files stay committed for
+  reproducibility, lockfiles included, and are
+  marked as generated where the mechanism exists
+  (owner rule, 2026-12-28, corrected the same day
+  from an earlier no-commit direction): the
+  OpenAPI document and the generated client carry
+  `linguist-generated` in `.gitattributes`, and the
+  client files carry the generator do-not-edit
+  header. The document carries no comment syntax,
+  so the attribute is its mark. Regeneration, not
+  hand editing, is the only write path, and the
+  drift check enforces it.
 
 ## Success Criteria
 
@@ -697,4 +728,6 @@ sits in Q-7 because it changes the update model.
   deployment, the daily user tries the parallel app
   for real sessions, and only then the flip.
   Alternative: owner-only verification, faster and
-  thinner.
+  thinner. Owner decision on 2026-12-28 after the
+  parallel walk: the daily-user trial is skipped
+  and the cutover goes direct.

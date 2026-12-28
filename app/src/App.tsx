@@ -127,7 +127,7 @@ export default function App() {
       <header className="sticky top-0 z-30 -mx-4 border-b bg-background/85 px-4 backdrop-blur">
         <div className="mx-auto flex h-14 max-w-5xl items-center gap-3">
           <Link to="/" className="flex items-center gap-2">
-            <img src="/app/favicon.svg" alt="" className="h-8 w-8 rounded-lg" />
+            <img src="/favicon.svg" alt="" className="h-8 w-8 rounded-lg" />
             <span className="font-display text-xl font-semibold">
               præludium
             </span>
