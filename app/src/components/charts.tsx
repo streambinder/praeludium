@@ -42,19 +42,121 @@ function Tooltip({ active, height }: { active: Active; height: number }) {
   );
 }
 
-function gridValues(min: number, max: number): number[] {
-  if (max <= min) return [min];
-  return [0, 1, 2, 3].map((i) => min + ((max - min) * i) / 3);
+/** Default value formatter: rounded, never a raw float. */
+export function formatAxisValue(value: number): string {
+  return String(Math.round(value * 100) / 100);
 }
 
-function xLabelStep(count: number): number {
-  return Math.max(1, Math.ceil(count / 6));
+function roundTick(value: number): number {
+  return Number(value.toFixed(10));
+}
+
+/** Nice 1/2/5 × 10^n step for about four intervals across the span. */
+function niceStep(span: number): number {
+  const raw = span / 4;
+  const base = 10 ** Math.floor(Math.log10(raw));
+  const norm = raw / base;
+  const factor =
+    norm >= Math.sqrt(50)
+      ? 10
+      : norm >= Math.sqrt(10)
+        ? 5
+        : norm >= Math.sqrt(2)
+          ? 2
+          : 1;
+  return factor * base;
+}
+
+export type ChartAxis = { min: number; max: number; ticks: number[] };
+
+/**
+ * Axis domain and grid ticks on round numbers. A bound the caller did
+ * not fix extends outward to the nearest tick, so the top gridline is
+ * at or above the data and bars never overflow the plot.
+ */
+export function chartAxis(
+  min: number,
+  max: number,
+  fixMin = false,
+  fixMax = false,
+): ChartAxis {
+  const top = max > min ? max : min + 1;
+  const step = niceStep(top - min);
+  const lo = fixMin ? min : Math.floor(min / step) * step;
+  let hi = fixMax ? top : Math.ceil(top / step) * step;
+  if (hi <= lo) hi = lo + step;
+  const ticks: number[] = [];
+  const first = Math.ceil(lo / step - 1e-9);
+  const last = Math.floor(hi / step + 1e-9);
+  for (let i = first; i <= last; i++) ticks.push(roundTick(i * step));
+  return { min: roundTick(lo), max: roundTick(hi), ticks };
+}
+
+/** Formatted tick labels, with consecutive duplicates dropped. */
+export function axisTickLabels(
+  ticks: number[],
+  format: (value: number) => string,
+): (string | null)[] {
+  let previous: string | null = null;
+  return ticks.map((tick) => {
+    const label = format(tick);
+    if (label === previous) return null;
+    previous = label;
+    return label;
+  });
+}
+
+const X_LABEL_CHAR_W = 7;
+const X_LABEL_GAP = 10;
+
+export type XLabel = { index: number; x: number };
+
+/**
+ * X labels that fit without overlapping: greedy left to right on the
+ * estimated label width, then the last label always wins its slot by
+ * dropping any shown label it would collide with. Centers clamp inside
+ * the viewBox so edge labels never clip.
+ */
+export function xLabelLayout(labels: string[], positions: number[]): XLabel[] {
+  const items = labels.map((label, index) => {
+    const width = Math.min(label.length * X_LABEL_CHAR_W, W - 4);
+    const x = Math.min(
+      W - width / 2 - 2,
+      Math.max(width / 2 + 2, positions[index] ?? W / 2),
+    );
+    return { index, x, width };
+  });
+  const shown: typeof items = [];
+  for (const item of items) {
+    const previous = shown[shown.length - 1];
+    if (
+      !previous ||
+      item.x - item.width / 2 >= previous.x + previous.width / 2 + X_LABEL_GAP
+    ) {
+      shown.push(item);
+    }
+  }
+  const last = items[items.length - 1];
+  if (last && !shown.includes(last)) {
+    while (shown.length > 0) {
+      const previous = shown[shown.length - 1];
+      if (
+        last.x - last.width / 2 >=
+        previous.x + previous.width / 2 + X_LABEL_GAP
+      ) {
+        break;
+      }
+      shown.pop();
+    }
+    shown.push(last);
+  }
+  return shown.map(({ index, x }) => ({ index, x }));
 }
 
 export function BarChart({
   data,
   ariaLabel,
-  formatValue = (v) => String(v),
+  formatValue = formatAxisValue,
   maxValue,
   showValues = false,
 }: {
@@ -67,10 +169,18 @@ export function BarChart({
   const [active, setActive] = useState<Active>(null);
   const height = 210;
   const plotH = height - PAD_T - PAD_B;
-  const max = Math.max(1, maxValue ?? Math.max(0, ...data.map((d) => d.value)));
+  const dataMax = Math.max(
+    1,
+    maxValue ?? Math.max(0, ...data.map((d) => d.value)),
+  );
+  const axis = chartAxis(0, dataMax, true);
+  const tickLabels = axisTickLabels(axis.ticks, formatValue);
   const slot = data.length > 0 ? (W - PAD_L - PAD_R) / data.length : 0;
   const barW = Math.max(4, Math.min(72, slot * 0.58));
-  const step = xLabelStep(data.length);
+  const xLabels = xLabelLayout(
+    data.map((d) => d.label),
+    data.map((_, i) => PAD_L + slot * i + slot / 2),
+  );
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: chart tooltip dismiss on leave
     <div className="relative" onMouseLeave={() => setActive(null)}>
@@ -81,8 +191,8 @@ export function BarChart({
         role="img"
         aria-label={ariaLabel}
       >
-        {gridValues(0, max).map((v) => {
-          const y = PAD_T + plotH - (v / max) * plotH;
+        {axis.ticks.map((v, i) => {
+          const y = PAD_T + plotH - (v / axis.max) * plotH;
           return (
             <g key={v}>
               <line
@@ -93,22 +203,24 @@ export function BarChart({
                 stroke="var(--border)"
                 strokeWidth="1"
               />
-              <text
-                x={PAD_L - 8}
-                y={y}
-                dy="3.5"
-                textAnchor="end"
-                fontSize="12"
-                fill="var(--muted-foreground)"
-              >
-                {formatValue(v)}
-              </text>
+              {tickLabels[i] ? (
+                <text
+                  x={PAD_L - 8}
+                  y={y}
+                  dy="3.5"
+                  textAnchor="end"
+                  fontSize="12"
+                  fill="var(--muted-foreground)"
+                >
+                  {tickLabels[i]}
+                </text>
+              ) : null}
             </g>
           );
         })}
         {data.map((d, i) => {
           const cx = PAD_L + slot * i + slot / 2;
-          const h = (Math.max(0, d.value) / max) * plotH;
+          const h = (Math.max(0, d.value) / axis.max) * plotH;
           const y = PAD_T + plotH - h;
           const text = d.tooltip ?? [d.label, formatValue(d.value)].join(" · ");
           const show = () => setActive({ x: cx, y, text });
@@ -144,20 +256,21 @@ export function BarChart({
                   {formatValue(d.value)}
                 </text>
               ) : null}
-              {i % step === 0 || i === data.length - 1 ? (
-                <text
-                  x={cx}
-                  y={height - 8}
-                  textAnchor="middle"
-                  fontSize="12"
-                  fill="var(--muted-foreground)"
-                >
-                  {d.label}
-                </text>
-              ) : null}
             </g>
           );
         })}
+        {xLabels.map((label) => (
+          <text
+            key={data[label.index].id ?? label.index}
+            x={label.x}
+            y={height - 8}
+            textAnchor="middle"
+            fontSize="12"
+            fill="var(--muted-foreground)"
+          >
+            {data[label.index].label}
+          </text>
+        ))}
       </svg>
     </div>
   );
@@ -166,7 +279,7 @@ export function BarChart({
 export function LineChart({
   series,
   ariaLabel,
-  formatValue = (v) => String(v),
+  formatValue = formatAxisValue,
   minValue,
   maxValue,
   targetValue,
@@ -185,8 +298,14 @@ export function LineChart({
   const count = Math.max(0, ...series.map((s) => s.points.length));
   const rawMin = minValue ?? Math.min(0, ...values);
   const rawMax = maxValue ?? Math.max(1, ...values, targetValue ?? 0);
-  const min = rawMin;
-  const max = rawMax > rawMin ? rawMax : rawMin + 1;
+  const axis = chartAxis(
+    rawMin,
+    rawMax,
+    minValue !== undefined,
+    maxValue !== undefined,
+  );
+  const { min, max } = axis;
+  const tickLabels = axisTickLabels(axis.ticks, formatValue);
   const plotH = height - PAD_T - PAD_B;
   const x = (i: number) =>
     count <= 1
@@ -194,7 +313,10 @@ export function LineChart({
       : PAD_L + (i * (W - PAD_L - PAD_R)) / (count - 1);
   const y = (v: number) => PAD_T + plotH - ((v - min) / (max - min)) * plotH;
   const labels = series[0]?.points ?? [];
-  const step = xLabelStep(count);
+  const xLabels = xLabelLayout(
+    labels.map((p) => p.label),
+    labels.map((_, i) => x(i)),
+  );
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: chart tooltip dismiss on leave
     <div className="relative" onMouseLeave={() => setActive(null)}>
@@ -205,7 +327,7 @@ export function LineChart({
         role="img"
         aria-label={ariaLabel}
       >
-        {gridValues(min, max).map((v) => (
+        {axis.ticks.map((v, i) => (
           <g key={v}>
             <line
               x1={PAD_L}
@@ -215,16 +337,18 @@ export function LineChart({
               stroke="var(--border)"
               strokeWidth="1"
             />
-            <text
-              x={PAD_L - 8}
-              y={y(v)}
-              dy="3.5"
-              textAnchor="end"
-              fontSize="12"
-              fill="var(--muted-foreground)"
-            >
-              {formatValue(v)}
-            </text>
+            {tickLabels[i] ? (
+              <text
+                x={PAD_L - 8}
+                y={y(v)}
+                dy="3.5"
+                textAnchor="end"
+                fontSize="12"
+                fill="var(--muted-foreground)"
+              >
+                {tickLabels[i]}
+              </text>
+            ) : null}
           </g>
         ))}
         <line
@@ -302,20 +426,18 @@ export function LineChart({
             </g>
           );
         })}
-        {labels.map((p, i) =>
-          i % step === 0 || i === labels.length - 1 ? (
-            <text
-              key={p.id ?? p.label}
-              x={x(i)}
-              y={height - 8}
-              textAnchor="middle"
-              fontSize="12"
-              fill="var(--muted-foreground)"
-            >
-              {p.label}
-            </text>
-          ) : null,
-        )}
+        {xLabels.map((label) => (
+          <text
+            key={labels[label.index].id ?? label.index}
+            x={label.x}
+            y={height - 8}
+            textAnchor="middle"
+            fontSize="12"
+            fill="var(--muted-foreground)"
+          >
+            {labels[label.index].label}
+          </text>
+        ))}
       </svg>
     </div>
   );
@@ -324,7 +446,7 @@ export function LineChart({
 export function Sparkline({
   data,
   ariaLabel,
-  formatValue = (v) => String(v),
+  formatValue = formatAxisValue,
   minValue = 0,
   maxValue = 5,
 }: {
