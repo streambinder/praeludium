@@ -1268,6 +1268,44 @@
         }
       }
     },
+    "/api/sessions/{id}": {
+      "delete": {
+        "summary": "Delete one session, a skip marker included.",
+        "operationId": "delete_session_handler",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "204": {},
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/settings": {
       "get": {
         "summary": "Settings: coefficients, priorities, language.",
@@ -3483,7 +3521,8 @@
         "type": "object",
         "required": [
           "piece",
-          "auto"
+          "auto",
+          "sessionIds"
         ],
         "properties": {
           "auto": {
@@ -3491,6 +3530,14 @@
           },
           "piece": {
             "$ref": "#/components/schemas/Piece"
+          },
+          "sessionIds": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "The skip marker session rows behind the card."
           }
         }
       },

@@ -11,11 +11,12 @@ use crate::handlers::{
     AuditionDetailData, AuditionsData, BaselineOutcome, DayData, DiaryData, MockInput, MockRunData,
     MockSetupData, OpError, OpResult, PieceDetailData, PiecesData, ReadinessData, SessionInput,
     SettingsData, Shared, TodayData, add_availability, apply_audition_order, audition_detail_data,
-    auditions_data, create_mock, delete_availability, delete_mock, delete_recording, diary_data,
-    diary_day_data, language_cookie, log_session, mark_session, mock_run_data, mock_setup_data,
-    parse_upload, piece_detail_data, pieces_data, rate_mock_item, readiness_data, recording_or_err,
-    req_lang, revoke_share, save_settings, serve_recording_file, set_baseline, set_enrollment,
-    settings_data, share_recording, skip_mock_item, store_recording, today_data,
+    auditions_data, create_mock, delete_availability, delete_mock, delete_recording,
+    delete_session, diary_data, diary_day_data, language_cookie, log_session, mark_session,
+    mock_run_data, mock_setup_data, parse_upload, piece_detail_data, pieces_data, rate_mock_item,
+    readiness_data, recording_or_err, req_lang, revoke_share, save_settings, serve_recording_file,
+    set_baseline, set_enrollment, settings_data, share_recording, skip_mock_item, store_recording,
+    today_data,
 };
 use axum::body::Body;
 use axum::extract::{Path, State};
@@ -562,6 +563,8 @@ pub struct DoneEntry {
 pub struct SkippedEntry {
     pub piece: Piece,
     pub auto: bool,
+    /// The skip marker session rows behind the card.
+    pub session_ids: Vec<i64>,
 }
 
 fn skipped_entries(entries: &[crate::handlers::SkippedEntry]) -> Vec<SkippedEntry> {
@@ -570,6 +573,7 @@ fn skipped_entries(entries: &[crate::handlers::SkippedEntry]) -> Vec<SkippedEntr
         .map(|e| SkippedEntry {
             piece: Piece::from(&e.p),
             auto: e.auto,
+            session_ids: e.session_ids.clone(),
         })
         .collect()
 }
@@ -1576,6 +1580,26 @@ async fn post_session_skip(State(app): State<Shared>, req: axum::extract::Reques
     }
 }
 
+/// Delete one session, a skip marker included.
+#[utoipa::path(delete, path = "/api/sessions/{id}", params(("id" = i64, Path)), responses(
+    (status = 204),
+    (status = 404, body = ErrorBody),
+    (status = 500, body = ErrorBody),
+))]
+async fn delete_session_handler(
+    State(app): State<Shared>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+) -> Response {
+    let lang = req_lang(&headers);
+    let parsed: i64 = id.parse().unwrap_or(0);
+    match delete_session(&app, parsed) {
+        Ok(true) => no_content(),
+        Ok(false) => error_response(OpError::not_found(&lang)),
+        Err(e) => error_response(e),
+    }
+}
+
 // ---------- handlers: pieces ----------
 
 /// Pieces list with search and filters, 24 per page.
@@ -2139,6 +2163,7 @@ fn open_api_router() -> OpenApiRouter<Shared> {
         .routes(routes!(delete_availability_handler))
         .routes(routes!(post_session))
         .routes(routes!(post_session_skip))
+        .routes(routes!(delete_session_handler))
         .routes(routes!(get_pieces))
         .routes(routes!(get_piece))
         .routes(routes!(put_baseline))

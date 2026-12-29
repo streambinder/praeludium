@@ -476,12 +476,45 @@ async fn mock_flow() {
 async fn diary_flow() {
     let (r, app) = test_app();
     let (_audition, piece) = seed_audition_piece(&app);
-    let (status, _) = call(
+    let skipped_piece = {
+        let db = app.db.lock().unwrap();
+        db.execute(
+            "INSERT INTO pieces(composer, work, kind, difficulty) VALUES('FakeComposerZZ','Skipped Work','excerpt',3)",
+            [],
+        )
+        .unwrap();
+        db.last_insert_rowid()
+    };
+    let (status, body) = call(
         &r,
         json_req(
             "POST",
             "/api/sessions",
             &format!(r#"{{"pieceId":{piece},"minutes":30,"confidence":3}}"#),
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+    let session_id = body["id"].as_i64().unwrap();
+    // A duplicate log of the same session, and a skip marker on
+    // another piece: both are session rows the day page removes.
+    let (status, body) = call(
+        &r,
+        json_req(
+            "POST",
+            "/api/sessions",
+            &format!(r#"{{"pieceId":{piece},"minutes":30,"confidence":3}}"#),
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+    let duplicate_id = body["id"].as_i64().unwrap();
+    let (status, _) = call(
+        &r,
+        json_req(
+            "POST",
+            "/api/sessions/skip",
+            &format!(r#"{{"pieceId":{skipped_piece}}}"#),
         ),
     )
     .await;
@@ -501,8 +534,34 @@ async fn diary_flow() {
 
     let (status, body) = call(&r, req("GET", &format!("/api/diary/day/{}", today_str()))).await;
     assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["minutes"], 60);
+    assert_eq!(body["practiced"], 1);
+    assert_eq!(body["entries"][0]["sessions"].as_array().unwrap().len(), 2);
+    assert_eq!(body["skipped"].as_array().unwrap().len(), 1);
+    let marker_ids = body["skipped"][0]["sessionIds"].as_array().unwrap().clone();
+    assert_eq!(marker_ids.len(), 1);
+    let marker_id = marker_ids[0].as_i64().unwrap();
+
+    // Removing the duplicate and the skip marker leaves the one
+    // real session, and the day totals follow.
+    for id in [duplicate_id, marker_id] {
+        let (status, _) = call(&r, req("DELETE", &format!("/api/sessions/{id}"))).await;
+        assert_eq!(status, StatusCode::NO_CONTENT);
+    }
+    let (status, body) = call(&r, req("GET", &format!("/api/diary/day/{}", today_str()))).await;
+    assert_eq!(status, StatusCode::OK);
     assert_eq!(body["minutes"], 30);
     assert_eq!(body["practiced"], 1);
+    assert_eq!(body["entries"][0]["sessions"].as_array().unwrap().len(), 1);
+    assert_eq!(body["entries"][0]["sessions"][0]["id"], session_id);
+    assert!(body["skipped"].as_array().unwrap().is_empty());
+
+    // A missing session is a clean 404, twice over.
+    for id in [duplicate_id, 999999] {
+        let (status, body) = call(&r, req("DELETE", &format!("/api/sessions/{id}"))).await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+        assert_eq!(body["code"], "not_found");
+    }
 
     let (status, _) = call(&r, req("GET", "/api/diary/day/2026-13-40")).await;
     assert_eq!(status, StatusCode::NOT_FOUND);
@@ -723,7 +782,7 @@ fn openapi_document_matches_committed() {
         .values()
         .map(|methods| methods.as_object().unwrap().len())
         .sum();
-    assert_eq!(operations, 29);
+    assert_eq!(operations, 30);
     assert!(generated["components"]["schemas"]["Today"].is_object());
     assert!(generated["components"]["schemas"]["ErrorBody"].is_object());
 }

@@ -1,9 +1,19 @@
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useParams } from "react-router";
 
-import { getDiaryDayOptions } from "@/client/@tanstack/react-query.gen";
+import {
+  deleteSessionHandlerMutation,
+  getDiaryDayOptions,
+  getDiaryDayQueryKey,
+} from "@/client/@tanstack/react-query.gen";
 import type { Session } from "@/client/types.gen";
-import { Empty, PageHead, QueryState, useLang } from "@/components/shared";
+import {
+  Empty,
+  errorMessage,
+  PageHead,
+  QueryState,
+  useLang,
+} from "@/components/shared";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -70,10 +80,54 @@ function sessionLine(session: Session, segmentLabel?: string): React.ReactNode {
   return parts.join(" · ");
 }
 
+function DeleteSessionButton({
+  pending,
+  onDelete,
+}: {
+  pending: boolean;
+  onDelete: () => void;
+}) {
+  return (
+    <Button
+      type="button"
+      variant="outline"
+      size="sm"
+      className="ml-auto min-h-9 shrink-0"
+      disabled={pending}
+      onClick={() => {
+        if (window.confirm(t("session.delete"))) {
+          onDelete();
+        }
+      }}
+    >
+      {t("session.delete")}
+    </Button>
+  );
+}
+
 export default function DiaryDay() {
   useLang();
   const { date = "" } = useParams();
+  const queryClient = useQueryClient();
   const query = useQuery(getDiaryDayOptions({ path: { date } }));
+  const remove = useMutation(deleteSessionHandlerMutation());
+  // One entry can rest on several session rows (a skipped card
+  // with more than one marker): remove them in order, stop at
+  // the first failure, and always refetch the day so the view
+  // and its totals match what the server kept.
+  const removeSessions = async (ids: number[]) => {
+    try {
+      for (const id of ids) {
+        await remove.mutateAsync({ path: { id } });
+      }
+    } catch {
+      // The mutation error renders below; the entry stays.
+    } finally {
+      await queryClient.invalidateQueries({
+        queryKey: getDiaryDayQueryKey({ path: { date } }),
+      });
+    }
+  };
 
   if (query.isPending || query.error) {
     return <QueryState isPending={query.isPending} error={query.error} />;
@@ -87,6 +141,15 @@ export default function DiaryDay() {
         title={fmtDate(data.date)}
         subtitle={`${dur(data.minutes)} ${t("day.logged")} · ${tn("pieces.count", data.practiced)}`}
       />
+
+      {remove.error ? (
+        <div
+          role="alert"
+          className="rounded-md border border-destructive/40 bg-card p-3 text-sm"
+        >
+          {errorMessage(remove.error)}
+        </div>
+      ) : null}
 
       {data.mocks.map((mock) => (
         <Link
@@ -158,6 +221,10 @@ export default function DiaryDay() {
                         ? segmentById.get(session.segmentId)
                         : undefined,
                     )}
+                    <DeleteSessionButton
+                      pending={remove.isPending}
+                      onDelete={() => void removeSessions([session.id])}
+                    />
                   </p>
                 ))}
               </CardContent>
@@ -217,6 +284,14 @@ export default function DiaryDay() {
                     </Badge>
                   ))}
                 </div>
+                {entry.sessionIds.length > 0 ? (
+                  <div className="flex">
+                    <DeleteSessionButton
+                      pending={remove.isPending}
+                      onDelete={() => void removeSessions(entry.sessionIds)}
+                    />
+                  </div>
+                ) : null}
               </CardContent>
             </Card>
           ))}

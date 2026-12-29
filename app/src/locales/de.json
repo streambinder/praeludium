@@ -226,6 +226,7 @@
   "segment.parts": "Auszüge",
   "segment.whole": "Ganzes Stück",
   "segment.field": "Auszug",
+  "session.delete": "Einheit löschen",
   "session.metronome": "Metronom %d",
   "session.security": "Sicherheit %d/5",
   "sessions.count": {

@@ -226,6 +226,7 @@
   "segment.parts": "Estratti",
   "segment.whole": "Pezzo intero",
   "segment.field": "Estratto",
+  "session.delete": "Elimina seduta",
   "session.metronome": "metronomo %d",
   "session.security": "sicurezza %d/5",
   "sessions.count": {

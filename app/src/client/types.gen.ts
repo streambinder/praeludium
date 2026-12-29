@@ -591,6 +591,10 @@ export type SkipInput = {
 export type SkippedEntry = {
     auto: boolean;
     piece: Piece;
+    /**
+     * The skip marker session rows behind the card.
+     */
+    sessionIds: Array<number>;
 };
 
 export type StatRow = {
@@ -1226,6 +1230,28 @@ export type PostSessionSkipResponses = {
 };
 
 export type PostSessionSkipResponse = PostSessionSkipResponses[keyof PostSessionSkipResponses];
+
+export type DeleteSessionHandlerData = {
+    body?: never;
+    path: {
+        id: number;
+    };
+    query?: never;
+    url: '/api/sessions/{id}';
+};
+
+export type DeleteSessionHandlerErrors = {
+    404: ErrorBody;
+    500: ErrorBody;
+};
+
+export type DeleteSessionHandlerError = DeleteSessionHandlerErrors[keyof DeleteSessionHandlerErrors];
+
+export type DeleteSessionHandlerResponses = {
+    204: void;
+};
+
+export type DeleteSessionHandlerResponse = DeleteSessionHandlerResponses[keyof DeleteSessionHandlerResponses];
 
 export type GetSettingsData = {
     body?: never;

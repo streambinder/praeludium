@@ -226,6 +226,7 @@
   "segment.parts": "Excerpts",
   "segment.whole": "Whole piece",
   "segment.field": "Excerpt",
+  "session.delete": "Delete session",
   "session.metronome": "metronome %d",
   "session.security": "confidence %d/5",
   "sessions.count": {
