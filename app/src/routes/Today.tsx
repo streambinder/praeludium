@@ -1204,7 +1204,7 @@ function StudyStrip({ ranked }: { ranked: PlanItem[] }) {
               dragRef.current.moved = false;
             }
           }}
-          className="-mx-4 flex snap-x gap-3 overflow-x-auto px-4 pb-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+          className="-mx-4 flex snap-x scroll-px-4 gap-3 overflow-x-auto px-4 pb-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
         >
           {ranked.map((item) => {
             const pool = item.pool.length > 0 ? item.pool : null;
