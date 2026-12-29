@@ -1,7 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { GripVertical } from "lucide-react";
+import { GripVertical, History } from "lucide-react";
 import { useRef, useState } from "react";
-import { Link } from "react-router";
 
 import {
   getAuditionsOptions,
@@ -11,6 +10,7 @@ import {
   putAuditionsOrderMutation,
 } from "@/client/@tanstack/react-query.gen";
 import type { AuditionRow, AuditionsPage } from "@/client/types.gen";
+import { AuditionCard, auditionTitle, BADGE_PALETTE } from "@/components/cards";
 import {
   Empty,
   errorMessage,
@@ -27,9 +27,8 @@ import {
   reorder,
   shiftOffset,
 } from "@/lib/drag";
-import { fmtDate, t, tn } from "@/lib/i18n";
+import { t } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
-import { PrepPin } from "./Pieces";
 
 interface DragState {
   id: number;
@@ -39,13 +38,6 @@ interface DragState {
   start: number;
   target: number;
   slot: number;
-}
-
-function daysUntil(iso: string, today: string): number {
-  const ms =
-    new Date(`${iso}T12:00:00`).getTime() -
-    new Date(`${today}T12:00:00`).getTime();
-  return Math.round(ms / 86_400_000);
 }
 
 export default function Auditions() {
@@ -201,11 +193,13 @@ export default function Auditions() {
 
   const renderRow = (row: AuditionRow, past: boolean) => {
     const a = row.audition;
-    const days = data ? daysUntil(a.date, data.today) : 0;
     return (
-      <Card
+      <AuditionCard
         key={a.id}
-        ref={(el: HTMLDivElement | null) => {
+        audition={a}
+        frame="row"
+        past={past}
+        ref={(el: HTMLElement | null) => {
           if (el) cardRefs.current.set(a.id, el);
           else cardRefs.current.delete(a.id);
         }}
@@ -219,17 +213,16 @@ export default function Auditions() {
           if (dragRef.current) finishDrag(false);
         }}
         className={cn(
-          "relative p-4",
-          past && "opacity-75",
-          draggingId === a.id && "z-10 shadow-lg ring-2 ring-primary/40",
+          "bg-card first:rounded-t-lg last:rounded-b-lg",
+          draggingId === a.id &&
+            "relative z-10 shadow-lg ring-2 ring-primary/40",
         )}
-      >
-        <div className="flex items-start gap-2">
-          {!past && a.enrolled ? (
+        leading={
+          !past && a.enrolled ? (
             <button
               type="button"
-              aria-label={t("auditions.drag_handle", a.name)}
-              title={t("auditions.drag_handle", a.name)}
+              aria-label={t("auditions.drag_handle", auditionTitle(a))}
+              title={t("auditions.drag_handle", auditionTitle(a))}
               className={cn(
                 "-ml-1 shrink-0 cursor-grab touch-none rounded-md p-1 text-muted-foreground",
                 "hover:bg-accent hover:text-foreground active:cursor-grabbing",
@@ -284,48 +277,9 @@ export default function Auditions() {
             >
               <GripVertical aria-hidden="true" className="h-5 w-5" />
             </button>
-          ) : null}
-          <div className="min-w-0 flex-1">
-            <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-              <p className="min-w-0 font-medium break-words">
-                <Link
-                  to={`/auditions/${a.id}`}
-                  className="hover:text-primary hover:underline hover:underline-offset-4"
-                >
-                  {a.name}
-                </Link>
-              </p>
-              {past ? (
-                <Badge variant="muted">{t("auditions.past_badge")}</Badge>
-              ) : a.enrolled ? (
-                <>
-                  <Badge variant="done">{t("auditions.enrolled_badge")}</Badge>
-                  <Badge variant="secondary">
-                    {t("settings.priority_word")} {a.weight}
-                  </Badge>
-                </>
-              ) : null}
-            </div>
-            <p className="mt-1 text-sm text-muted-foreground">
-              {fmtDate(a.date)}
-              {!past && days > 0 ? <> · {tn("days.in", days)}</> : null}
-              {!past && days === 0 ? <> · {t("readiness.today")}</> : null}
-            </p>
-            <p className="text-sm text-muted-foreground">
-              {tn("pieces.linked", row.pieces)}
-              {row.links > 0 ? (
-                <> · {tn("resources.count", row.links)}</>
-              ) : null}
-            </p>
-          </div>
-          <div className="flex shrink-0 flex-col items-end gap-1">
-            <PrepPin prep={a.prep} level={a.level} />
-            <span className="text-xs text-muted-foreground tabular-nums">
-              {Math.round(a.prep * 100)}%
-            </span>
-          </div>
-        </div>
-      </Card>
+          ) : undefined
+        }
+      />
     );
   };
 
@@ -341,9 +295,11 @@ export default function Auditions() {
             {rows.length}
           </span>
         </div>
-        <div className="space-y-3">
-          {rows.map((row) => renderRow(row, past))}
-        </div>
+        <Card>
+          <ul className="divide-y">
+            {rows.map((row) => renderRow(row, past))}
+          </ul>
+        </Card>
       </section>
     );
 
@@ -352,7 +308,13 @@ export default function Auditions() {
       <PageHead overline="auditions.overline" title={t("nav.auditions")} />
       <p className="-mt-3 mb-2 text-sm text-muted-foreground">
         {t("auditions.intro_a")}
-        <Badge variant="muted">{t("auditions.past_badge")}</Badge>{" "}
+        <Badge
+          variant="secondary"
+          className={cn("gap-1 align-middle", BADGE_PALETTE.past)}
+        >
+          <History aria-hidden="true" className="h-3 w-3" />
+          {t("auditions.past_badge")}
+        </Badge>{" "}
         {t("auditions.intro_b")}
       </p>
       <p className="mb-4 text-sm text-muted-foreground">
@@ -374,7 +336,6 @@ export default function Auditions() {
         <>
           {/* biome-ignore lint/a11y/noStaticElementInteractions: HTML5 drop zone; keyboard reorder lives on the handles */}
           <div
-            className="space-y-3"
             onDragOver={(e) => {
               const drag = dragRef.current;
               if (!drag) return;
@@ -393,7 +354,11 @@ export default function Auditions() {
                 <Empty>{t("auditions.none_upcoming")}</Empty>
               ) : null
             ) : (
-              enrolled.map((row) => renderRow(row, false))
+              <Card>
+                <ul className="divide-y">
+                  {enrolled.map((row) => renderRow(row, false))}
+                </ul>
+              </Card>
             )}
           </div>
 

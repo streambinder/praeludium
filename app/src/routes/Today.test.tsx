@@ -5,7 +5,12 @@ import { MemoryRouter } from "react-router";
 import { toast } from "sonner";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { Piece, PlanItem, Today as TodayData } from "@/client/types.gen";
+import type {
+  Audition,
+  Piece,
+  PlanItem,
+  Today as TodayData,
+} from "@/client/types.gen";
 import { setLang } from "@/lib/i18n";
 import Today from "./Today";
 
@@ -37,7 +42,31 @@ vi.mock("@/client/@tanstack/react-query.gen", () => ({
   putBaselineMutation: () => ({ mutationFn: state.baseline }),
 }));
 
-function piece(id: number): Piece {
+function audition(overrides: Partial<Audition> = {}): Audition {
+  return {
+    city: "Roma",
+    date: "2027-01-10",
+    enrolled: true,
+    excerpt: "Excerpt A",
+    id: 7,
+    instrument: "Violoncello",
+    level: 3,
+    name: "Teatro Esempio Violoncello",
+    note: "Note A",
+    obligationRole: "",
+    optional: false,
+    past: false,
+    prep: 0.6,
+    role: "Violoncello",
+    roundName: "",
+    segmentLabels: [],
+    theaterName: "Teatro Esempio",
+    weight: 1,
+    ...overrides,
+  };
+}
+
+function piece(id: number, overrides: Partial<Piece> = {}): Piece {
   return {
     auditions: [],
     composer: "Example",
@@ -50,10 +79,11 @@ function piece(id: number): Piece {
     pool: [],
     prep: 0.5,
     work: `Study ${id}`,
+    ...overrides,
   };
 }
 
-function planItem(): PlanItem {
+function planItem(overrides: Partial<PlanItem> = {}): PlanItem {
   return {
     base: 1,
     conf: 2,
@@ -89,6 +119,7 @@ function planItem(): PlanItem {
     sinceNever: false,
     upcoming: [],
     urgency: 1,
+    ...overrides,
   };
 }
 
@@ -342,5 +373,127 @@ describe("baseline form", () => {
     expect(toast.error).toHaveBeenCalledWith("boom");
     expect(toast.success).not.toHaveBeenCalled();
     expect(field<HTMLInputElement>("baseline-1").value).toBe("4");
+  });
+});
+
+describe("standard cards", () => {
+  it("renders plan, readiness, strip and done identities", async () => {
+    const upcoming = [audition()];
+    state.today = todayData({
+      hasAvailability: true,
+      items: [
+        planItem({ upcoming }),
+        planItem({
+          piece: piece(2),
+          practiced: true,
+          logged: 30,
+          upcoming,
+        }),
+      ],
+      openCount: 1,
+      planTotal: 20,
+      ranked: [
+        planItem({
+          piece: piece(3),
+          pool: [piece(3), piece(4)],
+          hidden: 2,
+          upcoming,
+        }),
+      ],
+      readiness: [
+        {
+          audition: audition(),
+          date: "2027-01-10",
+          days: 12,
+          id: 7,
+          name: "Teatro Esempio Violoncello",
+          pct: 73,
+          pieces: 4,
+        },
+      ],
+      doneCount: 2,
+      extraDone: [{ piece: piece(5, { auditions: upcoming }), logged: 15 }],
+      skipped: [
+        {
+          piece: piece(6, { auditions: upcoming }),
+          auto: false,
+          sessionIds: [],
+        },
+      ],
+    });
+    await render();
+    const text = container.textContent ?? "";
+
+    // Plan card: standard title, pin by the title, kind,
+    // excerpt and note, shared audition chip.
+    const planTitle = container.querySelector("h3");
+    expect(planTitle?.textContent).toContain("Example — Study 1");
+    expect(planTitle?.className).not.toContain("text-2xl");
+    expect(
+      container.querySelector('button[aria-label="Confidence 50%"]'),
+    ).not.toBeNull();
+    expect(text).toContain("solo");
+    expect(text).toContain("Excerpt A");
+    expect(text).toContain("Note A");
+    expect(text).toContain("Teatro Esempio (Violoncello)");
+
+    // Readiness: audition card identity, bar kept, no
+    // visible preparation percent.
+    const auditionLink = container.querySelector('a[href="/auditions/7"]');
+    expect(auditionLink?.textContent).toBe("Teatro Esempio (Violoncello)");
+    expect(text).toContain("Enrolled");
+    expect(text).toContain("Roma");
+    expect(text).toContain("in 12 days");
+    expect(text).toContain("4 pieces");
+    expect(text).not.toContain("73%");
+    expect(
+      container.querySelector('[role="progressbar"][aria-valuenow="73"]'),
+    ).not.toBeNull();
+    expect(
+      container.querySelector('button[aria-label="Confidence 60%"]'),
+    ).not.toBeNull();
+
+    // Strip pool card: both pool titles, optional and
+    // hidden badges, width constraint on the card.
+    expect(text).toContain("Example — Study 3");
+    expect(text).toContain("Example — Study 4");
+    expect(text).toContain("Optional");
+    expect(text).toContain("+ 2 hidden");
+    const stripCard = container.querySelector(".snap-start");
+    expect(stripCard?.className).toContain("w-[85%]");
+    expect(stripCard?.className).toContain("sm:w-72");
+
+    // Done, extra done and skipped: badge in actions,
+    // one pin per card and no dot inside the badge.
+    expect(text).toContain("30m");
+    expect(text).toContain("15m");
+    expect(text).toContain("skipped");
+    const pins = container.querySelectorAll(
+      'button[aria-label^="Confidence "]',
+    );
+    // Plan, done, strip, extra, skipped pieces at 50%,
+    // readiness audition and the five audition chips
+    // (plan, done, strip, extra, skipped) at 60%:
+    // no card carries a second, duplicated dot.
+    const piecePins = container.querySelectorAll(
+      'button[aria-label="Confidence 50%"]',
+    );
+    expect(piecePins.length).toBe(5);
+    expect(pins.length).toBe(11);
+  });
+
+  it("renders the baseline identity with its pin", async () => {
+    state.today = todayData({
+      baseline: [piece(1, { auditions: [audition()] })],
+      baselineTotal: 1,
+    });
+    await render();
+    const text = container.textContent ?? "";
+    expect(text).toContain("Example — Study 1");
+    expect(text).toContain("solo");
+    expect(text).toContain("Teatro Esempio (Violoncello)");
+    expect(
+      container.querySelector('button[aria-label="Confidence 50%"]'),
+    ).not.toBeNull();
   });
 });

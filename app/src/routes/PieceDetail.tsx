@@ -9,6 +9,7 @@ import {
   getPieceQueryKey,
   postRecordingShareMutation,
 } from "@/client/@tanstack/react-query.gen";
+import { AuditionChip, auditionTitle, PrepPin } from "@/components/cards";
 import { LineChart, Sparkline } from "@/components/charts";
 import { Recorder } from "@/components/recorder";
 import {
@@ -22,20 +23,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { fmtDate, fmtNum, t, tn } from "@/lib/i18n";
-import { cn } from "@/lib/utils";
-import { dur, prepColor } from "./Diary";
-
-function PrepDot({ level, prep }: { level: number; prep: number }) {
-  return (
-    <span
-      role="img"
-      title={t("prep.label", Math.round(prep * 100))}
-      aria-label={t("prep.label", Math.round(prep * 100))}
-      className="inline-block h-3 w-3 shrink-0 rounded-full ring-1 ring-black/20"
-      style={{ backgroundColor: prepColor(level) }}
-    />
-  );
-}
+import { dur } from "./Diary";
 
 function durationLabel(seconds: number): string {
   const mins = Math.floor(seconds / 60);
@@ -105,41 +93,44 @@ export default function PieceDetail() {
           subtitle={piece.movement || undefined}
         />
         <div className="-mt-3 mb-2 flex items-center gap-2 text-sm text-muted-foreground">
-          <PrepDot level={piece.level} prep={piece.prep} />
+          <PrepPin prep={piece.prep} level={piece.level} align="left" />
           <span>{t("prep.label", Math.round(piece.prep * 100))}</span>
         </div>
         {piece.auditions.length > 0 ? (
           <div className="space-y-2">
-            {piece.auditions.map((audition) => (
-              <div
-                key={`${audition.id}-${audition.roundId ?? 0}`}
-                className="flex flex-wrap items-center gap-2"
-              >
-                <Badge
-                  variant="outline"
-                  className={cn("gap-1.5", audition.past && "opacity-60")}
+            {piece.auditions.map((audition) => {
+              const meta = [
+                audition.excerpt,
+                audition.note ? `${t("field.note")}: ${audition.note}` : "",
+                audition.segmentLabels.length > 0
+                  ? `${t("segment.parts")}: ${audition.segmentLabels.join(", ")}`
+                  : "",
+              ]
+                .filter(Boolean)
+                .join(" · ");
+              return (
+                <div
+                  key={`${audition.id}-${audition.roundId ?? 0}`}
+                  className="space-y-1"
                 >
-                  <span className="max-w-56 truncate">{audition.name}</span>
-                  {audition.roundName ? (
-                    <span>· {audition.roundName}</span>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <AuditionChip
+                      audition={{
+                        ...audition,
+                        name: auditionTitle(audition),
+                      }}
+                      className="max-w-72"
+                    />
+                    {audition.optional ? (
+                      <Badge variant="secondary">{t("link.optional")}</Badge>
+                    ) : null}
+                  </div>
+                  {meta ? (
+                    <p className="text-sm text-muted-foreground">{meta}</p>
                   ) : null}
-                  <PrepDot level={audition.level} prep={audition.prep} />
-                </Badge>
-                {audition.optional ? (
-                  <Badge variant="secondary">{t("link.optional")}</Badge>
-                ) : null}
-                {audition.note ? (
-                  <span className="text-sm text-muted-foreground">
-                    {t("field.note")}: {audition.note}
-                  </span>
-                ) : null}
-                {audition.segmentLabels.length > 0 ? (
-                  <span className="text-sm text-muted-foreground">
-                    {t("segment.parts")}: {audition.segmentLabels.join(", ")}
-                  </span>
-                ) : null}
-              </div>
-            ))}
+                </div>
+              );
+            })}
           </div>
         ) : (
           <p className="text-sm text-muted-foreground">
@@ -451,8 +442,8 @@ export default function PieceDetail() {
               session.note === "auto-skipped" ||
               session.note === "baseline";
             return (
-              <Card key={session.id}>
-                <CardContent className="space-y-2 pt-5">
+              <Card key={session.id} className="px-4 py-3">
+                <div className="space-y-2">
                   <div className="flex flex-wrap items-center gap-1.5">
                     <strong className="mr-1">{fmtDate(session.date)}</strong>
                     {session.minutes > 0 ? (
@@ -493,7 +484,7 @@ export default function PieceDetail() {
                       {session.note}
                     </p>
                   ) : null}
-                </CardContent>
+                </div>
               </Card>
             );
           })

@@ -6,6 +6,7 @@ import {
   getMockSetupOptions,
   postMockMutation,
 } from "@/client/@tanstack/react-query.gen";
+import { AuditionCard } from "@/components/cards";
 import {
   errorMessage,
   PageHead,
@@ -17,7 +18,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input, Label, Select } from "@/components/ui/input";
-import { fmtDate, t } from "@/lib/i18n";
+import { t } from "@/lib/i18n";
 
 export default function MockSetup() {
   useLang();
@@ -47,11 +48,8 @@ export default function MockSetup() {
 
   return (
     <div className="mx-auto w-full max-w-2xl">
-      <PageHead
-        overline="mock.title"
-        title={audition.name}
-        subtitle={`${fmtDate(audition.date)} · ${t("mock.setup_note")}`}
-      />
+      <PageHead title={t("mock.title")} subtitle={t("mock.setup_note")} />
+      <AuditionCard audition={audition} className="mb-4" />
       <Card>
         <CardContent className="pt-5">
           <form

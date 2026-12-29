@@ -279,8 +279,14 @@ impl App {
     }
 
     pub fn audition_or_err(&self, lang: &str, raw_id: &str, today: &str) -> OpResult<Audition> {
-        self.audition_or_404(raw_id, today)
-            .map_err(|_| OpError::not_found(lang))
+        let mut audition = self
+            .audition_or_404(raw_id, today)
+            .map_err(|_| OpError::not_found(lang))?;
+        // The standard card shows the preparation dot on
+        // every surface that loads an audition this way.
+        self.stamp_audition_prep(std::slice::from_mut(&mut audition))
+            .map_err(|e| OpError::internal(&e))?;
+        Ok(audition)
     }
 
     /// Load the audition named by the URL path.
@@ -418,6 +424,10 @@ pub struct ReadinessRow {
     pub pieces: i64,
     #[serde(rename = "Pct")]
     pub pct: i64,
+    /// The audition itself, preparation stamped, so the
+    /// home summary renders the standard audition card.
+    #[serde(rename = "Audition")]
+    pub audition: crate::db::Audition,
 }
 
 #[derive(Debug, Default, Serialize)]
@@ -897,6 +907,9 @@ impl App {
                 .filter(|p| p.auditions.iter().any(|pc| pc.id == c.id))
                 .count() as i64;
             let days = days_between(today, &c.date)?;
+            let mut audition = c.clone();
+            audition.prep = mean;
+            audition.level = crate::prepmap::prep_level_from_score(mean);
             out.push(ReadinessRow {
                 id: c.id,
                 name: c.name.clone(),
@@ -904,6 +917,7 @@ impl App {
                 days,
                 pieces: linked,
                 pct: crate::i18n::pct(mean),
+                audition,
             });
         }
         Ok(out)
@@ -2392,6 +2406,18 @@ pub struct AuditionChip {
     /// Mean preparation score 0..1 of the audition.
     #[serde(rename = "Prep")]
     pub prep: f64,
+    /// Canonical theater name, for the standard chip title.
+    #[serde(rename = "TheaterName")]
+    pub theater_name: String,
+    /// Role name, for the standard chip title.
+    #[serde(rename = "Role")]
+    pub role: String,
+    /// Obligation role name; empty when none.
+    #[serde(rename = "ObligationRole")]
+    pub obligation_role: String,
+    /// Enrolled for the current user.
+    #[serde(rename = "Enrolled")]
+    pub enrolled: bool,
 }
 
 /// Read the ?c=1,2 map-filter selection.
@@ -2577,6 +2603,10 @@ pub fn diary_data(app: &App, lang: &str, wanted_page: i64, sel_raw: &str) -> OpR
             href: audition_filter_href(&next),
             level: chip_levels.get(&c.id).copied().unwrap_or(0),
             prep: chip_means.get(&c.id).copied().unwrap_or(0.0),
+            theater_name: c.theater_name.clone(),
+            role: c.role.clone(),
+            obligation_role: c.obligation_role.clone(),
+            enrolled: c.enrolled,
         });
     }
     // The all view shows upcoming auditions only: pieces of
@@ -3322,7 +3352,9 @@ fn settings_priorities(auditions: Vec<Audition>) -> Vec<Audition> {
 /// language.
 pub fn settings_data(app: &App, lang: &str, lang_choice: String) -> OpResult<SettingsData> {
     let coeffs = app.get_coeffs()?;
-    let auditions = settings_priorities(app.list_auditions(&today_str())?);
+    let mut auditions = settings_priorities(app.list_auditions(&today_str())?);
+    app.stamp_audition_prep(&mut auditions)
+        .map_err(|e| OpError::internal(&e))?;
     let mut rec_info = String::new();
     let (mut rec_count, mut rec_size) = (0i64, 0i64);
     if let Ok((count, size)) = app.recordings_usage() {
@@ -3712,7 +3744,10 @@ pub fn mock_run_data(
     data.mean_label = crate::i18n::decimal(lang, m.mean);
     if let Some(current) = &data.current {
         match app.get_piece(current.piece_id) {
-            Ok(p) => {
+            Ok(mut p) => {
+                if let Err(e) = app.stamp_prep_levels(std::slice::from_mut(&mut p)) {
+                    return Err(OpError::internal(&e));
+                }
                 data.piece = p;
                 data.recorder_mock_item = current.id;
             }

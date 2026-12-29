@@ -3,6 +3,10 @@
   "audition.date_label": "Probespiel: %s",
   "audition.priority_label": "Priorität %d/5",
   "auditions.past_badge": "vergangen",
+  "auditions.past_count": {
+    "one": "+%d vergangen",
+    "other": "+%d vergangene"
+  },
   "auditions.enroll": "Anmelden",
   "auditions.enrolled_badge": "Angemeldet",
   "auditions.intro_a": "Die Prioritäten (1-5) fließen in die Formel des Tagesplans ein. Probespiele mit vergangenem Datum verlassen den Plan von selbst und werden als ",

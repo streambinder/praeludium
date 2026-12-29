@@ -1464,6 +1464,7 @@
           "past",
           "enrolled",
           "note",
+          "excerpt",
           "roundName",
           "segmentLabels",
           "optional",
@@ -1486,6 +1487,10 @@
           },
           "enrolled": {
             "type": "boolean"
+          },
+          "excerpt": {
+            "type": "string",
+            "description": "Per-link excerpt, empty outside a piece link."
           },
           "id": {
             "type": "integer",
@@ -1553,9 +1558,16 @@
           "past",
           "selected",
           "level",
-          "prep"
+          "prep",
+          "theaterName",
+          "role",
+          "obligationRole",
+          "enrolled"
         ],
         "properties": {
+          "enrolled": {
+            "type": "boolean"
+          },
           "id": {
             "type": "integer",
             "format": "int64"
@@ -1567,6 +1579,9 @@
           "name": {
             "type": "string"
           },
+          "obligationRole": {
+            "type": "string"
+          },
           "past": {
             "type": "boolean"
           },
@@ -1574,8 +1589,14 @@
             "type": "number",
             "format": "double"
           },
+          "role": {
+            "type": "string"
+          },
           "selected": {
             "type": "boolean"
+          },
+          "theaterName": {
+            "type": "string"
           }
         }
       },
@@ -3121,9 +3142,14 @@
           "date",
           "days",
           "pieces",
-          "pct"
+          "pct",
+          "audition"
         ],
         "properties": {
+          "audition": {
+            "$ref": "#/components/schemas/Audition",
+            "description": "The audition itself, preparation stamped."
+          },
           "date": {
             "type": "string"
           },

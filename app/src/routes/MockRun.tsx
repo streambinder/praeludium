@@ -10,6 +10,7 @@ import {
   postMockSkipMutation,
 } from "@/client/@tanstack/react-query.gen";
 import type { MockItem, MockRun as MockRunData } from "@/client/types.gen";
+import { AuditionCard, PieceCard } from "@/components/cards";
 import { Recorder } from "@/components/recorder";
 import {
   errorMessage,
@@ -19,27 +20,34 @@ import {
 } from "@/components/shared";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input, Label, Progress } from "@/components/ui/input";
 import { fmtDate, fmtNum, t } from "@/lib/i18n";
 
-function ItemMeta({ item }: { item: MockItem }) {
+/**
+ * Meta lines of a mock item card: the segment labels,
+ * then the rating note when the surface shows one. The
+ * movement and the link note ride the identity line.
+ */
+function itemMeta(item: MockItem, note?: string): React.ReactNode {
+  if (item.segmentLabels.length === 0 && !note) return undefined;
   return (
     <>
-      {item.movement ? (
-        <p className="text-sm text-muted-foreground">{item.movement}</p>
-      ) : null}
       {item.segmentLabels.length > 0 ? (
-        <p className="text-sm text-muted-foreground">
+        <p>
           {t("segment.parts")}: {item.segmentLabels.join(", ")}
         </p>
       ) : null}
-      {item.linkNote ? (
-        <p className="text-sm text-muted-foreground">
-          {t("field.note")}: {item.linkNote}
-        </p>
-      ) : null}
+      {note ? <p>{note}</p> : null}
     </>
+  );
+}
+
+function PositionMark({ position }: { position: number }) {
+  return (
+    <span className="pt-0.5 text-sm font-medium text-muted-foreground tabular-nums">
+      {position}.
+    </span>
   );
 }
 
@@ -150,12 +158,15 @@ export default function MockRun() {
   );
   const skipItem = (itemId: number) =>
     skip.mutate({ path: { mockID: mockId }, body: { itemId } });
+  // The excerpt of this audition link, not of another one.
+  const currentLink = data.piece?.auditions.find(
+    (link) => link.id === audition.id,
+  );
 
   return (
     <div className="mx-auto w-full max-w-3xl space-y-5">
       <PageHead
-        overline="mock.title"
-        title={audition.name}
+        title={t("mock.title")}
         subtitle={[
           fmtDate(mock.date),
           mock.roundName,
@@ -165,6 +176,7 @@ export default function MockRun() {
           .filter(Boolean)
           .join(" · ")}
       />
+      <AuditionCard audition={audition} />
       <Progress
         value={progress}
         aria-label={t("mock.progress", mock.rated, total)}
@@ -180,61 +192,65 @@ export default function MockRun() {
 
       {current ? (
         <>
-          <Card>
-            <CardHeader>
-              <div className="flex flex-wrap items-start justify-between gap-2">
-                <CardTitle className="min-w-0 break-words">
-                  {current.position}. {current.title}
-                </CardTitle>
-                {current.optional ? (
-                  <Badge variant="secondary">{t("link.optional")}</Badge>
-                ) : null}
-              </div>
-              <ItemMeta item={current} />
-            </CardHeader>
-            <CardContent className="space-y-5">
-              {mock.recordTake ? (
-                <Recorder
-                  key={current.id}
-                  pieceId={current.pieceId}
-                  takenOn={data.recorderDate}
-                  mockItemId={current.id}
-                  onUploaded={() => {
-                    void queryClient.invalidateQueries({
-                      queryKey: getMockQueryKey({
-                        path: { mockID: mockId },
-                      }),
-                    });
-                  }}
-                />
-              ) : null}
-              <RateForm
+          <PieceCard
+            piece={data.piece ?? undefined}
+            title={data.piece ? undefined : current.title}
+            titleHref={
+              data.piece ? undefined : `/diary/piece/${current.pieceId}`
+            }
+            kind={data.piece ? undefined : null}
+            movement={current.movement}
+            excerpt={currentLink?.excerpt ?? ""}
+            note={current.linkNote}
+            leading={<PositionMark position={current.position} />}
+            titleBadges={
+              current.optional ? (
+                <Badge variant="secondary">{t("link.optional")}</Badge>
+              ) : undefined
+            }
+            meta={itemMeta(current)}
+          >
+            {mock.recordTake ? (
+              <Recorder
                 key={current.id}
-                item={current}
-                lastStep={data.lastStep}
-                pending={rate.isPending}
-                onRate={(confidence, note) =>
-                  rate.mutate({
-                    path: { mockID: mockId },
-                    body: { itemId: current.id, confidence, note },
-                  })
-                }
+                pieceId={current.pieceId}
+                takenOn={data.recorderDate}
+                mockItemId={current.id}
+                onUploaded={() => {
+                  void queryClient.invalidateQueries({
+                    queryKey: getMockQueryKey({
+                      path: { mockID: mockId },
+                    }),
+                  });
+                }}
               />
-              <Button
-                type="button"
-                variant="secondary"
-                disabled={skip.isPending}
-                onClick={() => skipItem(current.id)}
-                className="min-h-11 w-full sm:w-auto"
-              >
-                {t("mock.skip")}
-              </Button>
-            </CardContent>
-          </Card>
+            ) : null}
+            <RateForm
+              key={current.id}
+              item={current}
+              lastStep={data.lastStep}
+              pending={rate.isPending}
+              onRate={(confidence, note) =>
+                rate.mutate({
+                  path: { mockID: mockId },
+                  body: { itemId: current.id, confidence, note },
+                })
+              }
+            />
+            <Button
+              type="button"
+              variant="secondary"
+              disabled={skip.isPending}
+              onClick={() => skipItem(current.id)}
+              className="min-h-11 w-full sm:w-auto"
+            >
+              {t("mock.skip")}
+            </Button>
+          </PieceCard>
 
           {past.length > 0 ? (
-            <Card>
-              <CardHeader>
+            <Card className="overflow-hidden">
+              <CardHeader className="px-4 py-3">
                 <div className="flex items-center justify-between gap-3">
                   <CardTitle>{t("mock.played")}</CardTitle>
                   <span className="text-sm text-muted-foreground">
@@ -242,49 +258,55 @@ export default function MockRun() {
                   </span>
                 </div>
               </CardHeader>
-              <CardContent className="space-y-3">
+              <ul className="divide-y border-t">
                 {past.map((item) => (
-                  <div
+                  <PieceCard
                     key={item.id}
-                    className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b pb-3 last:border-b-0 last:pb-0"
-                  >
-                    <span className="min-w-0 flex-1 break-words text-sm font-medium">
-                      {item.position}. {item.title}
-                      {item.movement ? ` · ${item.movement}` : ""}
-                    </span>
-                    {item.optional ? (
-                      <Badge variant="secondary">{t("link.optional")}</Badge>
-                    ) : null}
-                    {item.note ? (
-                      <span className="w-full text-sm text-muted-foreground sm:w-auto">
-                        {item.note}
+                    frame="row"
+                    title={item.title}
+                    titleHref={`/diary/piece/${item.pieceId}`}
+                    kind={null}
+                    movement={item.movement}
+                    excerpt=""
+                    note=""
+                    leading={<PositionMark position={item.position} />}
+                    titleBadges={
+                      item.optional ? (
+                        <Badge variant="secondary">{t("link.optional")}</Badge>
+                      ) : undefined
+                    }
+                    meta={item.note ? <p>{item.note}</p> : undefined}
+                    actions={
+                      <span className="flex items-center gap-2">
+                        {item.skipped ? (
+                          <Badge variant="muted">{t("mock.skipped")}</Badge>
+                        ) : (
+                          <>
+                            <Badge>
+                              {t("session.security", item.confidence)}
+                            </Badge>
+                            <Button
+                              type="button"
+                              variant="secondary"
+                              size="sm"
+                              disabled={skip.isPending}
+                              onClick={() => skipItem(item.id)}
+                            >
+                              {t("mock.skip")}
+                            </Button>
+                          </>
+                        )}
                       </span>
-                    ) : null}
-                    {item.skipped ? (
-                      <Badge variant="muted">{t("mock.skipped")}</Badge>
-                    ) : (
-                      <>
-                        <Badge>{t("session.security", item.confidence)}</Badge>
-                        <Button
-                          type="button"
-                          variant="secondary"
-                          size="sm"
-                          disabled={skip.isPending}
-                          onClick={() => skipItem(item.id)}
-                        >
-                          {t("mock.skip")}
-                        </Button>
-                      </>
-                    )}
-                  </div>
+                    }
+                  />
                 ))}
-              </CardContent>
+              </ul>
             </Card>
           ) : null}
         </>
       ) : (
-        <Card>
-          <CardHeader>
+        <Card className="overflow-hidden">
+          <CardHeader className="px-4 py-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <CardTitle>{t("mock.done")}</CardTitle>
               <span className="text-sm text-muted-foreground">
@@ -292,56 +314,58 @@ export default function MockRun() {
               </span>
             </div>
           </CardHeader>
-          <CardContent className="space-y-3">
-            {mock.items.map((item) => (
-              <article
-                key={item.id}
-                className="space-y-2 rounded-lg border p-4"
-              >
-                <div className="flex flex-wrap items-start justify-between gap-2">
-                  <strong className="min-w-0 break-words">
-                    {item.position}.{" "}
-                    <Link
-                      className="underline-offset-4 hover:underline"
-                      to={`/diary/piece/${item.pieceId}`}
-                    >
-                      {item.title}
-                    </Link>
-                  </strong>
-                  {item.skipped ? (
-                    <Badge variant="muted">{t("mock.skipped")}</Badge>
-                  ) : (
-                    <Badge>{t("session.security", item.confidence)}</Badge>
-                  )}
-                </div>
-                <ItemMeta item={item} />
-                {item.note ? (
-                  <p className="text-sm text-muted-foreground">{item.note}</p>
-                ) : null}
-                {(recordingsByItem.get(item.id) ?? []).map((recording) => (
-                  // biome-ignore lint/a11y/useMediaCaption: a user take has no caption track
-                  <audio
-                    key={recording.id}
-                    controls
-                    preload="none"
-                    src={`/api/recordings/${recording.id}/audio`}
-                    className="w-full max-w-full"
-                  />
-                ))}
-                {!item.skipped ? (
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    size="sm"
-                    disabled={skip.isPending}
-                    onClick={() => skipItem(item.id)}
-                  >
-                    {t("mock.mark_skipped")}
-                  </Button>
-                ) : null}
-              </article>
-            ))}
-          </CardContent>
+          <ul className="divide-y border-t">
+            {mock.items.map((item) => {
+              const recordings = recordingsByItem.get(item.id) ?? [];
+              return (
+                <PieceCard
+                  key={item.id}
+                  frame="row"
+                  title={item.title}
+                  titleHref={`/diary/piece/${item.pieceId}`}
+                  kind={null}
+                  movement={item.movement}
+                  excerpt=""
+                  note={item.linkNote}
+                  leading={<PositionMark position={item.position} />}
+                  meta={itemMeta(item, item.note)}
+                  actions={
+                    item.skipped ? (
+                      <Badge variant="muted">{t("mock.skipped")}</Badge>
+                    ) : (
+                      <Badge>{t("session.security", item.confidence)}</Badge>
+                    )
+                  }
+                >
+                  {recordings.length > 0 || !item.skipped ? (
+                    <>
+                      {recordings.map((recording) => (
+                        // biome-ignore lint/a11y/useMediaCaption: a user take has no caption track
+                        <audio
+                          key={recording.id}
+                          controls
+                          preload="none"
+                          src={`/api/recordings/${recording.id}/audio`}
+                          className="w-full max-w-full"
+                        />
+                      ))}
+                      {!item.skipped ? (
+                        <Button
+                          type="button"
+                          variant="secondary"
+                          size="sm"
+                          disabled={skip.isPending}
+                          onClick={() => skipItem(item.id)}
+                        >
+                          {t("mock.mark_skipped")}
+                        </Button>
+                      ) : null}
+                    </>
+                  ) : undefined}
+                </PieceCard>
+              );
+            })}
+          </ul>
         </Card>
       )}
 

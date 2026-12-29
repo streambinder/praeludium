@@ -78,7 +78,31 @@ function fakeServer(failDelete = false) {
           ? [
               {
                 auto: false,
-                piece: piece(2, "Skipped Work"),
+                piece: {
+                  ...piece(2, "Skipped Work"),
+                  auditions: [
+                    {
+                      city: "Fake City",
+                      date: "2027-01-15",
+                      enrolled: true,
+                      excerpt: "",
+                      id: 7,
+                      instrument: "Fake Instrument",
+                      level: 2,
+                      name: "Fake Theater Fake Instrument Fake Role",
+                      note: "",
+                      obligationRole: "",
+                      optional: false,
+                      past: false,
+                      prep: 0.5,
+                      role: "Fake Role",
+                      roundName: "",
+                      segmentLabels: [],
+                      theaterName: "Fake Theater",
+                      weight: 1,
+                    },
+                  ],
+                },
                 sessionIds: markers,
               },
             ]
@@ -173,6 +197,8 @@ describe("DiaryDay entry removal", () => {
     // Two session lines plus the skipped card.
     expect(deleteButtons(el)).toHaveLength(3);
     expect(el.textContent).toContain("1:00h logged");
+    // The skipped card carries the standard audition chip.
+    expect(el.textContent).toContain("Fake Theater (Fake Role)");
 
     await click(deleteButtons(el)[0]);
     expect(server.deleted).toEqual([11]);
@@ -184,6 +210,7 @@ describe("DiaryDay entry removal", () => {
     expect(server.deleted).toEqual([11, 21, 22]);
     expect(deleteButtons(el)).toHaveLength(1);
     expect(el.textContent).not.toContain("Skipped Work");
+    expect(el.textContent).not.toContain("Fake Theater (Fake Role)");
   });
 
   it("keeps the entry and shows the error when removal fails", async () => {

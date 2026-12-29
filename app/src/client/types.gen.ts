@@ -12,6 +12,10 @@ export type Audition = {
      */
     date: string;
     enrolled: boolean;
+    /**
+     * Per-link excerpt, empty outside a piece link.
+     */
+    excerpt: string;
     id: number;
     instrument: string;
     level: number;
@@ -30,12 +34,16 @@ export type Audition = {
 };
 
 export type AuditionChip = {
+    enrolled: boolean;
     id: number;
     level: number;
     name: string;
+    obligationRole: string;
     past: boolean;
     prep: number;
+    role: string;
     selected: boolean;
+    theaterName: string;
 };
 
 export type AuditionDetail = {
@@ -464,6 +472,10 @@ export type Readiness = {
 };
 
 export type ReadinessRow = {
+    /**
+     * The audition itself, preparation stamped.
+     */
+    audition: Audition;
     date: string;
     days: number;
     id: number;

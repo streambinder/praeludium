@@ -1,5 +1,12 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, ChevronDown, ChevronUp, ExternalLink } from "lucide-react";
+import {
+  ArrowLeft,
+  Check,
+  ChevronDown,
+  ChevronUp,
+  ExternalLink,
+  History,
+} from "lucide-react";
 import { useState } from "react";
 import { Link, useParams } from "react-router";
 
@@ -11,16 +18,20 @@ import {
   putEnrollmentMutation,
 } from "@/client/@tanstack/react-query.gen";
 import type { Piece, PrepTile } from "@/client/types.gen";
+import {
+  BADGE_PALETTE,
+  PieceCard,
+  PrepPin,
+  prepColor,
+  prepPct,
+} from "@/components/cards";
 import { Empty, errorMessage, QueryState, useLang } from "@/components/shared";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import { fmtDate, fmtNum, type MessageKey, t, tn } from "@/lib/i18n";
+import { fmtDate, fmtNum, t, tn } from "@/lib/i18n";
 import { prepTileStyle } from "@/lib/prepmap";
 import { cn } from "@/lib/utils";
-import { PrepPin, prepPct } from "./Pieces";
-
-const LEVEL_BG = ["#ede9dc", "#dfe6cf", "#b7cda2", "#7ea26d", "#4c6b43"];
 
 /**
  * Leader of a choice cluster: the member with the unique
@@ -40,59 +51,51 @@ function linkOf(piece: Piece, auditionId: number) {
   return piece.auditions.find((a) => a.id === auditionId);
 }
 
-function PieceCard({
+/**
+ * The standard piece card for a piece linked to this
+ * audition: excerpt and note come from this audition's
+ * link, round, optional and hidden badges ride the
+ * badges slot, segment labels the meta slot.
+ */
+function LinkedPieceCard({
   piece,
   auditionId,
   hidden = 0,
+  frame,
 }: {
   piece: Piece;
   auditionId: number;
   hidden?: number;
+  frame?: "card" | "row";
 }) {
   const link = linkOf(piece, auditionId);
+  const badges =
+    link?.roundName || link?.optional || hidden > 0 ? (
+      <>
+        {link?.roundName ? <Badge>{link.roundName}</Badge> : null}
+        {link?.optional ? (
+          <Badge variant="outline">{t("link.optional")}</Badge>
+        ) : null}
+        {hidden > 0 ? (
+          <Badge variant="muted">{t("prepmap.hidden", hidden)}</Badge>
+        ) : null}
+      </>
+    ) : undefined;
   return (
-    <Card className="relative p-4">
-      <div className="flex items-start gap-2">
-        <PrepPin prep={piece.prep} level={piece.level} className="mt-0.5" />
-        <div className="min-w-0 flex-1">
-          <p className="leading-snug font-medium break-words">
-            <Link
-              to={`/diary/piece/${piece.id}`}
-              className="hover:text-primary hover:underline hover:underline-offset-4"
-            >
-              {piece.composer} — {piece.work}
-            </Link>
+    <PieceCard
+      frame={frame}
+      piece={piece}
+      excerpt={link?.excerpt ?? ""}
+      note={link?.note ?? ""}
+      badges={badges}
+      meta={
+        link && link.segmentLabels.length > 0 ? (
+          <p>
+            {t("segment.parts")}: {link.segmentLabels.join(", ")}
           </p>
-          <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-sm text-muted-foreground">
-            <Badge variant="secondary">
-              {t(`kind.${piece.kind}` as MessageKey)}
-            </Badge>
-            {piece.movement ? <span>{piece.movement}</span> : null}
-            {link?.roundName ? <Badge>{link.roundName}</Badge> : null}
-            {link?.optional ? (
-              <Badge variant="outline">{t("link.optional")}</Badge>
-            ) : null}
-            {hidden > 0 ? (
-              <Badge variant="muted">{t("prepmap.hidden", hidden)}</Badge>
-            ) : null}
-          </div>
-          {link?.note ? (
-            <p className="mt-1 text-sm text-muted-foreground">
-              {t("field.note")}: {link.note}
-            </p>
-          ) : null}
-          {link && link.segmentLabels.length > 0 ? (
-            <p className="mt-1 text-sm text-muted-foreground">
-              {t("segment.parts")}: {link.segmentLabels.join(", ")}
-            </p>
-          ) : null}
-        </div>
-        <span className="shrink-0 font-display text-lg leading-none font-semibold tabular-nums">
-          {prepPct(piece.prep)}
-          <span className="text-xs text-muted-foreground">%</span>
-        </span>
-      </div>
-    </Card>
+        ) : undefined
+      }
+    />
   );
 }
 
@@ -105,17 +108,24 @@ function PoolCard({ piece, auditionId }: { piece: Piece; auditionId: number }) {
   const leader = clusterLeaderIndex(piece.pool.map((m) => m.prep));
   if (leader === null) {
     return (
-      <Card className="space-y-3 bg-secondary/40 p-3">
-        {piece.pool.map((member) => (
-          <PieceCard key={member.id} piece={member} auditionId={auditionId} />
-        ))}
-      </Card>
+      <li className="bg-secondary/40 px-3 py-3">
+        <div className="space-y-3">
+          {piece.pool.map((member) => (
+            <LinkedPieceCard
+              key={member.id}
+              piece={member}
+              auditionId={auditionId}
+            />
+          ))}
+        </div>
+      </li>
     );
   }
   const hidden = piece.pool.filter((_, i) => i !== leader);
   return (
-    <div className="space-y-2">
-      <PieceCard
+    <li>
+      <LinkedPieceCard
+        frame="row"
         piece={piece.pool[leader]}
         auditionId={auditionId}
         hidden={expanded ? 0 : hidden.length}
@@ -136,13 +146,17 @@ function PoolCard({ piece, auditionId }: { piece: Piece; auditionId: number }) {
         )}
       </Button>
       {expanded ? (
-        <Card className="space-y-3 bg-secondary/40 p-3">
+        <div className="mx-3 mb-3 space-y-3 rounded-lg bg-secondary/40 p-3">
           {hidden.map((member) => (
-            <PieceCard key={member.id} piece={member} auditionId={auditionId} />
+            <LinkedPieceCard
+              key={member.id}
+              piece={member}
+              auditionId={auditionId}
+            />
           ))}
-        </Card>
+        </div>
       ) : null}
-    </div>
+    </li>
   );
 }
 
@@ -183,7 +197,7 @@ function PrepMap({ tiles, mobile }: { tiles: PrepTile[]; mobile?: boolean }) {
           )}
           style={{
             ...prepTileStyle(tile),
-            backgroundColor: LEVEL_BG[Math.min(4, Math.max(0, tile.level))],
+            backgroundColor: prepColor(tile.level),
           }}
         >
           <span className="line-clamp-3 text-[11px] leading-tight font-medium break-words whitespace-pre-line sm:text-xs">
@@ -267,7 +281,12 @@ export default function AuditionDetail() {
     piece.pool.length > 0 ? (
       <PoolCard key={piece.id} piece={piece} auditionId={a.id} />
     ) : (
-      <PieceCard key={piece.id} piece={piece} auditionId={a.id} />
+      <LinkedPieceCard
+        frame="row"
+        key={piece.id}
+        piece={piece}
+        auditionId={a.id}
+      />
     );
 
   return (
@@ -280,9 +299,21 @@ export default function AuditionDetail() {
           <PrepPin prep={a.prep} level={a.level} align="left" />
           <span className="min-w-0">{a.name}</span>
           {data.past ? (
-            <Badge variant="muted">{t("auditions.past_badge")}</Badge>
+            <Badge
+              variant="secondary"
+              className={cn("gap-1", BADGE_PALETTE.past)}
+            >
+              <History aria-hidden="true" className="h-3 w-3" />
+              {t("auditions.past_badge")}
+            </Badge>
           ) : a.enrolled ? (
-            <Badge variant="done">{t("auditions.enrolled_badge")}</Badge>
+            <Badge
+              variant="secondary"
+              className={cn("gap-1", BADGE_PALETTE.enrolled)}
+            >
+              <Check aria-hidden="true" className="h-3 w-3" />
+              {t("auditions.enrolled_badge")}
+            </Badge>
           ) : null}
         </h1>
         <p className="mt-2 text-sm text-muted-foreground">
@@ -328,7 +359,7 @@ export default function AuditionDetail() {
           </h2>
           <div className="space-y-3">
             {data.links.map((link) => (
-              <Card key={link.id} className="p-4">
+              <Card key={link.id} className="px-4 py-3">
                 <p className="font-medium break-words">
                   <a
                     href={link.url}
@@ -363,11 +394,11 @@ export default function AuditionDetail() {
           <PrepMap tiles={data.prepMapMobile} mobile />
           <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
             <span className="inline-flex gap-1" aria-hidden="true">
-              {LEVEL_BG.map((bg) => (
+              {[0, 1, 2, 3, 4].map((level) => (
                 <span
-                  key={bg}
+                  key={level}
                   className="block h-3.5 w-3.5 rounded"
-                  style={{ backgroundColor: bg }}
+                  style={{ backgroundColor: prepColor(level) }}
                 />
               ))}
             </span>
@@ -388,7 +419,9 @@ export default function AuditionDetail() {
         {data.pieces.length === 0 ? (
           <Empty>{t("detail.no_pieces")}</Empty>
         ) : rounds.length === 0 ? (
-          <div className="space-y-3">{data.pieces.map(renderPiece)}</div>
+          <Card className="overflow-hidden">
+            <ul className="divide-y">{data.pieces.map(renderPiece)}</ul>
+          </Card>
         ) : (
           <div className="space-y-6">
             {rounds.map((round) => (
@@ -396,15 +429,19 @@ export default function AuditionDetail() {
                 <h3 className="mb-2 text-sm font-semibold tracking-wide text-muted-foreground uppercase">
                   {round}
                 </h3>
-                <div className="space-y-3">
-                  {data.pieces
-                    .filter((p) => inRound(p, round))
-                    .map(renderPiece)}
-                </div>
+                <Card className="overflow-hidden">
+                  <ul className="divide-y">
+                    {data.pieces
+                      .filter((p) => inRound(p, round))
+                      .map(renderPiece)}
+                  </ul>
+                </Card>
               </div>
             ))}
             {unrounded.length > 0 ? (
-              <div className="space-y-3">{unrounded.map(renderPiece)}</div>
+              <Card className="overflow-hidden">
+                <ul className="divide-y">{unrounded.map(renderPiece)}</ul>
+              </Card>
             ) : null}
           </div>
         )}
@@ -432,7 +469,7 @@ export default function AuditionDetail() {
         ) : (
           <div className="space-y-3">
             {data.mocks.map((mock) => (
-              <Card key={mock.id} className="p-4">
+              <Card key={mock.id} className="px-4 py-3">
                 <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
                   <p className="font-medium">
                     <Link

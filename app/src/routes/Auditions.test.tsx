@@ -33,7 +33,7 @@ vi.mock("@/client/@tanstack/react-query.gen", () => ({
 
 function row(
   id: number,
-  name: string,
+  theater: string,
   date: string,
   enrolled: boolean,
 ): AuditionRow {
@@ -42,10 +42,11 @@ function row(
       city: "Città",
       date,
       enrolled,
+      excerpt: "",
       id,
       instrument: "Cello",
       level: 2,
-      name,
+      name: `${theater}: Cello (Fila)`,
       note: "",
       obligationRole: "",
       optional: false,
@@ -54,7 +55,7 @@ function row(
       role: "Fila",
       roundName: "",
       segmentLabels: [],
-      theaterName: name,
+      theaterName: theater,
       weight: 3,
     },
     links: 0,
@@ -108,30 +109,37 @@ describe("Auditions blocks", () => {
     await render({
       today: "2027-01-01",
       upcoming: [
-        row(2, "Teatro B: Cello (Fila)", "2027-03-01", false),
-        row(1, "Teatro A: Cello (Fila)", "2027-02-01", true),
+        row(2, "Teatro B", "2027-03-01", false),
+        row(1, "Teatro A", "2027-02-01", true),
       ],
-      past: [row(3, "Teatro C: Cello (Fila)", "2026-12-01", true)],
+      past: [row(3, "Teatro C", "2026-12-01", true)],
     });
 
     const text = container.textContent ?? "";
     const order = [
-      "Teatro A: Cello (Fila)",
+      "Teatro A (Fila)",
       "Concorsi futuri",
-      "Teatro B: Cello (Fila)",
+      "Teatro B (Fila)",
       "Concorsi passati",
-      "Teatro C: Cello (Fila)",
+      "Teatro C (Fila)",
     ].map((label) => text.indexOf(label));
     expect(order.every((index) => index >= 0)).toBe(true);
     expect(order).toEqual([...order].sort((a, b) => a - b));
     // The enrolled audition appears once: not repeated in the future block.
-    expect(text.split("Teatro A: Cello (Fila)")).toHaveLength(2);
+    expect(text.split("Teatro A (Fila)")).toHaveLength(2);
+    expect(text).not.toContain("Teatro A: Cello");
+    // No priority figure, days-left or counts on the card.
+    expect(text).not.toContain("priorità 3");
+    // The drag handle names the enrolled card by its title.
+    expect(
+      container.querySelector('button[aria-label="Riordina Teatro A (Fila)"]'),
+    ).not.toBeNull();
   });
 
   it("shows the future block without the empty state when none are enrolled", async () => {
     await render({
       today: "2027-01-01",
-      upcoming: [row(2, "Teatro B: Cello (Fila)", "2027-03-01", false)],
+      upcoming: [row(2, "Teatro B", "2027-03-01", false)],
       past: [],
     });
 

@@ -5,13 +5,12 @@ import { Link, useParams } from "react-router";
 
 import { getReadinessOptions } from "@/client/@tanstack/react-query.gen";
 import type { ConfWeek } from "@/client/types.gen";
+import { AuditionCard, auditionTitle, PieceCard } from "@/components/cards";
 import { Empty, PageHead, QueryState, useLang } from "@/components/shared";
 import { Card } from "@/components/ui/card";
 import { Progress } from "@/components/ui/input";
 import { fmtDate, fmtNum, t, tn } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
-
-const LEVEL_BG = ["#ede9dc", "#dfe6cf", "#b7cda2", "#7ea26d", "#4c6b43"];
 
 /** Duration as the backend renders it: 45m, 1:00h, 3:04h. */
 function dur(minutes: number): string {
@@ -22,12 +21,28 @@ function dur(minutes: number): string {
 function Section({
   title,
   note,
+  flush = false,
   children,
 }: {
   title: string;
   note?: string;
+  /** List section: rows run flush at the standard density. */
+  flush?: boolean;
   children: React.ReactNode;
 }) {
+  if (flush) {
+    return (
+      <Card className="overflow-hidden">
+        <div className="px-4 py-3">
+          <h2 className="font-display text-xl font-semibold">{title}</h2>
+          {note ? (
+            <p className="mt-1 text-sm text-muted-foreground">{note}</p>
+          ) : null}
+        </div>
+        <div className="border-t">{children}</div>
+      </Card>
+    );
+  }
   return (
     <Card className="p-4 sm:p-5">
       <h2 className="font-display text-xl font-semibold">{title}</h2>
@@ -39,18 +54,17 @@ function Section({
   );
 }
 
+/** Stat row at the standard card density, px-4 py-3. */
 function BarRow({
   name,
   pct,
   value,
   href,
-  level,
 }: {
   name: string;
   pct: number;
   value: string;
   href?: string;
-  level?: number;
 }) {
   const label = href ? (
     <Link
@@ -63,18 +77,9 @@ function BarRow({
     name
   );
   return (
-    <div className="flex items-center gap-3 py-1.5">
-      <span className="flex min-w-0 flex-1 items-center gap-2 text-sm">
-        {level !== undefined ? (
-          <span
-            aria-hidden="true"
-            className="h-2.5 w-2.5 shrink-0 rounded-full shadow-[inset_0_0_0_1px_rgb(33_28_21/22%)]"
-            style={{
-              backgroundColor: LEVEL_BG[Math.min(4, Math.max(0, level))],
-            }}
-          />
-        ) : null}
-        <span className="min-w-0 break-words">{label}</span>
+    <div className="flex items-center gap-3 px-4 py-3">
+      <span className="min-w-0 flex-1 text-sm font-medium break-words">
+        {label}
       </span>
       <Progress value={pct} className="w-24 shrink-0 sm:w-40" />
       <span className="min-w-14 shrink-0 text-right text-sm font-medium whitespace-nowrap tabular-nums">
@@ -230,14 +235,15 @@ export default function Readiness() {
   return (
     <div>
       <PageHead
-        overline="ready.title"
-        title={a.name}
-        subtitle={`${when} · ${t("audition.date_label", fmtDate(a.date))}`}
+        title={t("ready.title")}
+        subtitle={data.past ? undefined : when}
       />
       <div className="space-y-4">
-        <Section title={t("stats.cov_title")} note={t("stats.cov_note")}>
+        <AuditionCard audition={a} />
+
+        <Section title={t("stats.cov_title")} note={t("stats.cov_note")} flush>
           <BarRow
-            name={data.coverage.name || a.name}
+            name={data.coverage.name || auditionTitle(a)}
             pct={data.coverage.pct}
             value={data.coverage.val}
           />
@@ -267,7 +273,7 @@ export default function Readiness() {
         ) : null}
 
         {data.tempoCount > 0 ? (
-          <Section title={t("readiness.tempo_label")}>
+          <Section title={t("readiness.tempo_label")} flush>
             <BarRow
               name={t("readiness.tempo_label")}
               pct={(data.tempoAt / data.tempoCount) * 100}
@@ -276,9 +282,11 @@ export default function Readiness() {
           </Section>
         ) : null}
 
-        <Section title={t("mock.history")}>
+        <Section title={t("mock.history")} flush>
           {data.mocks.length === 0 ? (
-            <Empty>{t("mock.empty")}</Empty>
+            <div className="px-4 py-3">
+              <Empty>{t("mock.empty")}</Empty>
+            </div>
           ) : (
             <div className="divide-y">
               {data.mocks.map((mock) => (
@@ -301,26 +309,29 @@ export default function Readiness() {
             </div>
           )}
           {data.lastMockMean != null ? (
-            <p className="mt-2 text-sm text-muted-foreground tabular-nums">
+            <p className="border-t px-4 py-3 text-sm text-muted-foreground tabular-nums">
               {t("mock.mean", fmtNum(data.lastMockMean))}
             </p>
           ) : null}
         </Section>
 
         {data.weakest.length > 0 ? (
-          <Section title={t("readiness.weakest")}>
-            <div className="divide-y">
+          <Section title={t("readiness.weakest")} flush>
+            <ul className="divide-y">
               {data.weakest.map((row) => (
-                <BarRow
+                <PieceCard
                   key={row.pieceId}
-                  name={row.title}
-                  href={`/diary/piece/${row.pieceId}`}
-                  pct={row.prep}
-                  value={`${row.prep}%`}
+                  frame="row"
+                  title={row.title}
+                  titleHref={`/diary/piece/${row.pieceId}`}
+                  prep={row.prep / 100}
                   level={row.level}
-                />
+                  kind={null}
+                >
+                  <Progress value={row.prep} />
+                </PieceCard>
               ))}
-            </div>
+            </ul>
           </Section>
         ) : null}
       </div>

@@ -87,6 +87,13 @@ pub struct Audition {
     /// Per-link note, set only when read through piece_audition.
     #[serde(rename = "Note")]
     pub note: String,
+    /// Per-link excerpt text (the bars the audition asks),
+    /// set only when read through piece_audition. The piece
+    /// table carries an excerpt column too; the seed leaves
+    /// it empty on every piece and fills the link one, so
+    /// the link is the canonical excerpt.
+    #[serde(rename = "Excerpt")]
+    pub excerpt: String,
     /// Per-link round, set only when read through piece_audition.
     #[serde(rename = "RoundID", serialize_with = "ser_null_i64")]
     pub round_id: Option<i64>,
@@ -560,7 +567,7 @@ impl App {
             "SELECT a.id, t.short_name, i.name, r.name, o.name,
 			t.name, t.city, a.audition_date, COALESCE(e.weight, 0),
 			a.audition_date < ?3, e.user_id IS NOT NULL,
-			pc.note, pc.round_id, COALESCE(rd.name, ''), pc.optional, pc.cluster
+			pc.note, pc.round_id, COALESCE(rd.name, ''), pc.optional, pc.cluster, pc.excerpt
 			FROM auditions a
 			JOIN theaters t ON t.id = a.theater_id
 			JOIN instruments i ON i.id = a.instrument_id
@@ -579,6 +586,7 @@ impl App {
                 audition.round_name = row.get(13)?;
                 audition.optional = row.get::<_, i64>(14)? != 0;
                 audition.cluster = row.get(15)?;
+                audition.excerpt = row.get(16)?;
                 Ok(audition)
             })?
             .collect::<Result<Vec<_>>>()?;

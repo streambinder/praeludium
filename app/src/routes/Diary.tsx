@@ -4,6 +4,7 @@ import { Link, useSearchParams } from "react-router";
 
 import { getDiaryOptions } from "@/client/@tanstack/react-query.gen";
 import type { PrepTile, StatRow } from "@/client/types.gen";
+import { AuditionChip, auditionTitle, prepColor } from "@/components/cards";
 import { BarChart, LineChart } from "@/components/charts";
 import { Empty, PageHead, QueryState, useLang } from "@/components/shared";
 import { Badge } from "@/components/ui/badge";
@@ -14,27 +15,9 @@ import { fmtDate, fmtNum, t, tn } from "@/lib/i18n";
 import { prepTileStyle } from "@/lib/prepmap";
 import { cn } from "@/lib/utils";
 
-const LEVEL_COLORS = ["#ede9dc", "#dfe6cf", "#b7cda2", "#7ea26d", "#4c6b43"];
-
-export function prepColor(level: number): string {
-  return LEVEL_COLORS[Math.max(0, Math.min(4, level))];
-}
-
 export function dur(minutes: number): string {
   if (minutes < 60) return `${minutes}m`;
   return `${Math.floor(minutes / 60)}:${String(minutes % 60).padStart(2, "0")}h`;
-}
-
-function PrepDot({ level, prep }: { level: number; prep: number }) {
-  return (
-    <span
-      role="img"
-      title={t("prep.label", Math.round(prep * 100))}
-      aria-label={t("prep.label", Math.round(prep * 100))}
-      className="inline-block h-2.5 w-2.5 shrink-0 rounded-full ring-1 ring-black/20"
-      style={{ backgroundColor: prepColor(level) }}
-    />
-  );
 }
 
 function PrepMap({
@@ -232,16 +215,12 @@ export default function Diary() {
               : [...selected, chip.id];
             return (
               <Link key={chip.id} to={diaryHref(next)}>
-                <Badge
-                  variant={isSelected ? "default" : "outline"}
-                  className={cn(
-                    "gap-1.5",
-                    chip.past && !isSelected && "opacity-60",
-                  )}
-                >
-                  <span className="max-w-48 truncate">{chip.name}</span>
-                  <PrepDot level={chip.level} prep={chip.prep} />
-                </Badge>
+                <AuditionChip
+                  audition={{ ...chip, name: auditionTitle(chip) }}
+                  selected={isSelected}
+                  inertPin
+                  className="max-w-64"
+                />
               </Link>
             );
           })}
@@ -270,11 +249,11 @@ export default function Diary() {
           />
           <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
             <span className="flex gap-1" aria-hidden="true">
-              {LEVEL_COLORS.map((color) => (
+              {[0, 1, 2, 3, 4].map((level) => (
                 <span
-                  key={color}
+                  key={level}
                   className="h-3.5 w-3.5 rounded"
-                  style={{ backgroundColor: color }}
+                  style={{ backgroundColor: prepColor(level) }}
                 />
               ))}
             </span>
@@ -411,39 +390,42 @@ export default function Diary() {
         ) : data.days.length === 0 ? (
           <Empty>{t("diary.no_days")}</Empty>
         ) : (
-          data.days.map((day) => (
-            <Link
-              key={day.date}
-              to={`/diary/day/${day.date}`}
-              className="block"
-            >
-              <Card className="transition hover:bg-secondary/50">
-                <CardContent className="flex flex-wrap items-center gap-2 pt-5">
-                  <span
-                    aria-hidden="true"
-                    className="h-2.5 w-2.5 shrink-0 rounded-full bg-primary"
-                  />
-                  <span className="min-w-0 flex-1 font-medium">
-                    {fmtDate(day.date)}
-                  </span>
-                  {day.minutes > 0 ? (
-                    <>
-                      <Badge variant="secondary">{dur(day.minutes)}</Badge>
-                      <Badge variant="outline">
-                        {tn("pieces.count", day.pieces)}
-                      </Badge>
-                    </>
-                  ) : null}
-                  {day.mocks > 0 && day.mockMean != null ? (
-                    <Badge>
-                      {t("mock.title")} · {t("mock.mean", fmtNum(day.mockMean))}
-                      /5
-                    </Badge>
-                  ) : null}
-                </CardContent>
-              </Card>
-            </Link>
-          ))
+          <Card className="overflow-hidden">
+            <ul className="divide-y">
+              {data.days.map((day) => (
+                <li key={day.date}>
+                  <Link
+                    to={`/diary/day/${day.date}`}
+                    className="block px-4 py-3 transition hover:bg-secondary/50"
+                  >
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span
+                        aria-hidden="true"
+                        className="h-2.5 w-2.5 shrink-0 rounded-full bg-primary"
+                      />
+                      <span className="min-w-0 flex-1 font-medium">
+                        {fmtDate(day.date)}
+                      </span>
+                      {day.minutes > 0 ? (
+                        <>
+                          <Badge variant="secondary">{dur(day.minutes)}</Badge>
+                          <Badge variant="outline">
+                            {tn("pieces.count", day.pieces)}
+                          </Badge>
+                        </>
+                      ) : null}
+                      {day.mocks > 0 && day.mockMean != null ? (
+                        <Badge>
+                          {t("mock.title")} ·{" "}
+                          {t("mock.mean", fmtNum(day.mockMean))}/5
+                        </Badge>
+                      ) : null}
+                    </div>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </Card>
         )}
         {!flushing && data.pages > 1 ? (
           <nav className="flex flex-wrap items-center justify-between gap-2 pt-2">

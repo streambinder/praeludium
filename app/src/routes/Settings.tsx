@@ -9,6 +9,7 @@ import {
   putSettingsMutation,
 } from "@/client/@tanstack/react-query.gen";
 import type { Coeffs, Settings as SettingsData } from "@/client/types.gen";
+import { AuditionCard } from "@/components/cards";
 import {
   errorMessage,
   PageHead,
@@ -20,7 +21,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input, Label, Select } from "@/components/ui/input";
-import { fmtDate, fmtNum, LANGS, setLang, t, tn } from "@/lib/i18n";
+import { fmtNum, LANGS, setLang, t, tn } from "@/lib/i18n";
 
 const LANGUAGE_NAMES: Record<string, string> = {
   en: "English",
@@ -277,43 +278,29 @@ export default function Settings() {
         </CardContent>
       </Card>
 
-      <Card>
-        <CardHeader>
+      <Card className="overflow-hidden">
+        <CardHeader className="px-4 py-3">
           <CardTitle>{t("settings.priorities_title")}</CardTitle>
         </CardHeader>
-        <CardContent className="space-y-3 text-sm">
-          {data.auditions.length > 0 ? (
-            <ul className="space-y-2">
-              {data.auditions.map((audition) => (
-                <li
-                  key={audition.id}
-                  className="flex flex-wrap items-baseline gap-x-2 border-b pb-2 last:border-b-0 last:pb-0"
-                >
-                  <span className="min-w-0 flex-1 font-medium break-words">
-                    {audition.name}
-                  </span>
-                  <span className="text-muted-foreground">
-                    {t("settings.priority_word")}{" "}
-                    <strong className="text-foreground">
-                      {audition.weight}
-                    </strong>{" "}
-                    · {t("settings.audition_word")} {fmtDate(audition.date)}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <p className="text-muted-foreground">
-              {t("settings.priorities_empty")}
-            </p>
-          )}
+        {data.auditions.length > 0 ? (
+          <ul className="divide-y border-t">
+            {data.auditions.map((audition) => (
+              <AuditionCard key={audition.id} frame="row" audition={audition} />
+            ))}
+          </ul>
+        ) : (
+          <p className="border-t px-4 py-3 text-sm text-muted-foreground">
+            {t("settings.priorities_empty")}
+          </p>
+        )}
+        <div className="border-t px-4 py-3 text-sm">
           <Link
             className="inline-block font-medium underline-offset-4 hover:underline"
             to="/auditions"
           >
             {t("settings.edit_auditions")}
           </Link>
-        </CardContent>
+        </div>
       </Card>
     </div>
   );
