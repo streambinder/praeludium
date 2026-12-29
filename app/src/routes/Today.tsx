@@ -37,7 +37,13 @@ import type {
   Today as TodayData,
 } from "@/client/types.gen";
 import { Recorder } from "@/components/recorder";
-import { errorMessage, QueryState, useLang } from "@/components/shared";
+import {
+  errorMessage,
+  QueryState,
+  toastFailure,
+  toastSuccess,
+  useLang,
+} from "@/components/shared";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -435,8 +441,17 @@ function PlanCard({
     ...postSessionMutation(),
     onSuccess: () => {
       clearTimer(day, pieceId);
+      toastSuccess("toast.session_logged");
+      setPieceId(pool ? pool[0].id : item.piece.id);
+      minutesDirty.current = false;
+      setMinutes(String(item.minutes));
+      setConfidence(Math.max(1, Math.min(5, roundHalfEven(item.conf))));
+      setBpm("");
+      setSegmentId("");
+      setNote("");
       invalidate();
     },
+    onError: toastFailure,
   });
   const skip = useMutation({
     ...postSessionSkipMutation(),
@@ -691,9 +706,13 @@ function AvailabilityForm({ day }: { day: string }) {
   const add = useMutation({
     ...postAvailabilityMutation(),
     onSuccess: () => {
+      toastSuccess("toast.availability_added");
+      setStart("09:00");
+      setEnd("12:00");
       setLabel("");
       invalidate();
     },
+    onError: toastFailure,
   });
   return (
     <form
@@ -824,8 +843,16 @@ function ManualLog({ data }: { data: TodayData }) {
     ...postSessionMutation(),
     onSuccess: () => {
       if (pieceId > 0) clearTimer(data.date, pieceId);
+      toastSuccess("toast.session_logged");
+      setPieceId(0);
+      setMinutes("10");
+      setDate(data.date);
+      setConfidence(3);
+      setBpm("");
+      setSegmentId("");
       invalidate();
     },
+    onError: toastFailure,
   });
   return (
     <details>
@@ -1008,7 +1035,11 @@ function BaselineCard({ piece }: { piece: Piece }) {
   const [touched, setTouched] = useState(false);
   const save = useMutation({
     ...putBaselineMutation(),
-    onSuccess: invalidate,
+    onSuccess: () => {
+      toastSuccess("toast.baseline_saved");
+      invalidate();
+    },
+    onError: toastFailure,
   });
   return (
     <Card className="space-y-3 p-4">

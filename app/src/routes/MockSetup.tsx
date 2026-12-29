@@ -10,6 +10,8 @@ import {
   errorMessage,
   PageHead,
   QueryState,
+  toastFailure,
+  toastSuccess,
   useLang,
 } from "@/components/shared";
 import { Button } from "@/components/ui/button";
@@ -32,8 +34,10 @@ export default function MockSetup() {
   const create = useMutation({
     ...postMockMutation(),
     onSuccess: (data) => {
+      toastSuccess("toast.mock_started");
       navigate(`/auditions/${id}/mock/${data.mock.id}`);
     },
+    onError: toastFailure,
   });
 
   if (query.isPending || query.error) {

@@ -13,6 +13,8 @@ import {
   errorMessage,
   PageHead,
   QueryState,
+  toastFailure,
+  toastSuccess,
   useLang,
 } from "@/components/shared";
 import { Button } from "@/components/ui/button";
@@ -160,14 +162,18 @@ export default function Settings() {
     ...putSettingsMutation(),
     onSuccess: (data) => {
       queryClient.setQueryData(getSettingsQueryKey(), data);
+      toastSuccess("toast.settings_saved");
     },
+    onError: toastFailure,
   });
   const saveLanguage = useMutation({
     ...putLanguageMutation(),
     onSuccess: (data) => {
       setLang(data.language);
       void queryClient.invalidateQueries({ queryKey: getSettingsQueryKey() });
+      toastSuccess("toast.settings_saved");
     },
+    onError: toastFailure,
   });
 
   if (query.isPending || query.error) {
