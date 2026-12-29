@@ -11,6 +11,7 @@
   "auditions.drag_hint": "Drag the handle to reorder your enrolled auditions: the first carries the highest priority, the last the lowest.",
   "auditions.drag_handle": "Reorder %s",
   "auditions.past_title": "Past auditions",
+  "auditions.future_title": "Future auditions",
   "auditions.none_upcoming": "No upcoming auditions.",
   "auditions.unenroll": "Unenroll",
   "avail.add": "Add window",

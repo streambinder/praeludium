@@ -329,6 +329,24 @@ export default function Auditions() {
     );
   };
 
+  const enrolled = enrolledRows();
+  const future = (data?.upcoming ?? []).filter((r) => !r.audition.enrolled);
+
+  const renderSection = (title: string, rows: AuditionRow[], past: boolean) =>
+    rows.length === 0 ? null : (
+      <section className="mt-8">
+        <div className="mb-3 flex items-baseline gap-2">
+          <h2 className="font-display text-xl font-semibold">{title}</h2>
+          <span className="text-sm text-muted-foreground tabular-nums">
+            {rows.length}
+          </span>
+        </div>
+        <div className="space-y-3">
+          {rows.map((row) => renderRow(row, past))}
+        </div>
+      </section>
+    );
+
   return (
     <div className="overflow-x-clip">
       <PageHead overline="auditions.overline" title={t("nav.auditions")} />
@@ -370,28 +388,17 @@ export default function Auditions() {
               finishDrag(true);
             }}
           >
-            {data.upcoming.length === 0 ? (
-              <Empty>{t("auditions.none_upcoming")}</Empty>
+            {enrolled.length === 0 ? (
+              future.length === 0 ? (
+                <Empty>{t("auditions.none_upcoming")}</Empty>
+              ) : null
             ) : (
-              data.upcoming.map((row) => renderRow(row, false))
+              enrolled.map((row) => renderRow(row, false))
             )}
           </div>
 
-          {data.past.length > 0 ? (
-            <section className="mt-8">
-              <div className="mb-3 flex items-baseline gap-2">
-                <h2 className="font-display text-xl font-semibold">
-                  {t("auditions.past_title")}
-                </h2>
-                <span className="text-sm text-muted-foreground tabular-nums">
-                  {data.past.length}
-                </span>
-              </div>
-              <div className="space-y-3">
-                {data.past.map((row) => renderRow(row, true))}
-              </div>
-            </section>
-          ) : null}
+          {renderSection(t("auditions.future_title"), future, false)}
+          {renderSection(t("auditions.past_title"), data.past, true)}
         </>
       )}
     </div>

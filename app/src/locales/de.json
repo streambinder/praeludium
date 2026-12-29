@@ -11,6 +11,7 @@
   "auditions.drag_hint": "Ziehe den Griff, um neu zu ordnen: Das erste Probespiel hat die höchste Priorität, das letzte die niedrigste.",
   "auditions.drag_handle": "%s neu ordnen",
   "auditions.past_title": "Vergangene Probespiele",
+  "auditions.future_title": "Zukünftige Probespiele",
   "auditions.none_upcoming": "Keine kommenden Probespiele.",
   "auditions.unenroll": "Abmelden",
   "avail.add": "Zeitfenster hinzufügen",
