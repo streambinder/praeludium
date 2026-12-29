@@ -11,6 +11,7 @@
   "auditions.drag_hint": "Arraste a pega para reordenar: a primeira audição tem a prioridade máxima e a última a mínima.",
   "auditions.drag_handle": "Reordenar %s",
   "auditions.past_title": "Audições passadas",
+  "auditions.future_title": "Audições futuras",
   "auditions.none_upcoming": "Nenhuma audição próxima.",
   "auditions.unenroll": "Cancelar inscrição",
   "avail.add": "Adicionar faixa",

@@ -11,6 +11,7 @@
   "auditions.drag_hint": "Trascina la maniglia per riordinare i concorsi a cui sei iscritta: il primo ha la priorità massima, l’ultimo la minima.",
   "auditions.drag_handle": "Riordina %s",
   "auditions.past_title": "Concorsi passati",
+  "auditions.future_title": "Concorsi futuri",
   "auditions.none_upcoming": "Nessun concorso in arrivo.",
   "auditions.unenroll": "Annulla iscrizione",
   "avail.add": "Aggiungi fascia",
