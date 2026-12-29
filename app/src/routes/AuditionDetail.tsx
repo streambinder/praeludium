@@ -16,6 +16,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { fmtDate, fmtNum, type MessageKey, t, tn } from "@/lib/i18n";
+import { prepTileStyle } from "@/lib/prepmap";
 import { cn } from "@/lib/utils";
 import { PrepPin, prepPct } from "./Pieces";
 
@@ -181,12 +182,8 @@ function PrepMap({ tiles, mobile }: { tiles: PrepTile[]; mobile?: boolean }) {
             tile.level >= 3 ? "text-[#fffcf0]" : "text-[#211c15]",
           )}
           style={{
-            left: `calc(${tile.x}% + 3px)`,
-            top: `calc(${tile.y}% + 3px)`,
-            width: `calc(${tile.w}% - 6px)`,
-            height: `calc(${tile.h}% - 6px)`,
+            ...prepTileStyle(tile),
             backgroundColor: LEVEL_BG[Math.min(4, Math.max(0, tile.level))],
-            borderRadius: 6,
           }}
         >
           <span className="line-clamp-3 text-[11px] leading-tight font-medium break-words whitespace-pre-line sm:text-xs">

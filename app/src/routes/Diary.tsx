@@ -11,6 +11,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Progress } from "@/components/ui/input";
 import { fmtDate, fmtNum, t, tn } from "@/lib/i18n";
+import { prepTileStyle } from "@/lib/prepmap";
 import { cn } from "@/lib/utils";
 
 const LEVEL_COLORS = ["#ede9dc", "#dfe6cf", "#b7cda2", "#7ea26d", "#4c6b43"];
@@ -80,12 +81,9 @@ function PrepMap({
             onMouseEnter={() => setActive(tooltip)}
             onFocus={() => setActive(tooltip)}
             onTouchStart={() => setActive(tooltip)}
-            className="absolute flex flex-col items-center justify-center gap-1 overflow-hidden rounded-[3px] p-1 text-center transition hover:brightness-95 focus-visible:z-10 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+            className="absolute flex flex-col items-center justify-center gap-1 overflow-hidden p-1 text-center transition hover:brightness-95 focus-visible:z-10 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
             style={{
-              left: `calc(${tile.x}% + 3px)`,
-              top: `calc(${tile.y}% + 3px)`,
-              width: `calc(${tile.w}% - 6px)`,
-              height: `calc(${tile.h}% - 6px)`,
+              ...prepTileStyle(tile),
               backgroundColor: prepColor(tile.level),
               color: tile.level >= 4 ? "#fffdf8" : "#211c15",
             }}
