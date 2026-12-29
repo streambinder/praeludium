@@ -3,8 +3,8 @@
 import { type InfiniteData, infiniteQueryOptions, queryOptions, type UseMutationOptions } from '@tanstack/react-query';
 
 import { client } from '../client.gen';
-import { deleteAvailabilityHandler, deleteMockHandler, deleteRecordingHandler, deleteRecordingShare, getAudition, getAuditions, getDiary, getDiaryDay, getMock, getMockSetup, getPiece, getPieces, getReadiness, getRecordingAudio, getSettings, getToday, type Options, postAvailability, postMock, postMockRate, postMockSkip, postRecording, postRecordingShare, postSession, postSessionSkip, putAuditionsOrder, putBaseline, putEnrollment, putLanguage, putSettings } from '../sdk.gen';
-import type { DeleteAvailabilityHandlerData, DeleteAvailabilityHandlerError, DeleteAvailabilityHandlerResponse, DeleteMockHandlerData, DeleteMockHandlerError, DeleteMockHandlerResponse, DeleteRecordingHandlerData, DeleteRecordingHandlerError, DeleteRecordingHandlerResponse, DeleteRecordingShareData, DeleteRecordingShareError, DeleteRecordingShareResponse, GetAuditionData, GetAuditionError, GetAuditionResponse, GetAuditionsData, GetAuditionsError, GetAuditionsResponse, GetDiaryData, GetDiaryDayData, GetDiaryDayError, GetDiaryDayResponse, GetDiaryError, GetDiaryResponse, GetMockData, GetMockError, GetMockResponse, GetMockSetupData, GetMockSetupError, GetMockSetupResponse, GetPieceData, GetPieceError, GetPieceResponse, GetPiecesData, GetPiecesError, GetPiecesResponse, GetReadinessData, GetReadinessError, GetReadinessResponse, GetRecordingAudioData, GetRecordingAudioError, GetRecordingAudioResponse, GetSettingsData, GetSettingsError, GetSettingsResponse, GetTodayData, GetTodayError, GetTodayResponse, PostAvailabilityData, PostAvailabilityError, PostAvailabilityResponse, PostMockData, PostMockError, PostMockRateData, PostMockRateError, PostMockRateResponse, PostMockResponse, PostMockSkipData, PostMockSkipError, PostMockSkipResponse, PostRecordingData, PostRecordingError, PostRecordingResponse, PostRecordingShareData, PostRecordingShareError, PostRecordingShareResponse, PostSessionData, PostSessionError, PostSessionResponse, PostSessionSkipData, PostSessionSkipError, PostSessionSkipResponse, PutAuditionsOrderData, PutAuditionsOrderError, PutAuditionsOrderResponse, PutBaselineData, PutBaselineError, PutBaselineResponse, PutEnrollmentData, PutEnrollmentError, PutEnrollmentResponse, PutLanguageData, PutLanguageError, PutLanguageResponse, PutSettingsData, PutSettingsError, PutSettingsResponse } from '../types.gen';
+import { deleteAvailabilityHandler, deleteMockHandler, deleteRecordingHandler, deleteRecordingShare, deleteSessionHandler, getAudition, getAuditions, getDiary, getDiaryDay, getMock, getMockSetup, getPiece, getPieces, getReadiness, getRecordingAudio, getSettings, getToday, type Options, postAvailability, postMock, postMockRate, postMockSkip, postRecording, postRecordingShare, postSession, postSessionSkip, putAuditionsOrder, putBaseline, putEnrollment, putLanguage, putSettings } from '../sdk.gen';
+import type { DeleteAvailabilityHandlerData, DeleteAvailabilityHandlerError, DeleteAvailabilityHandlerResponse, DeleteMockHandlerData, DeleteMockHandlerError, DeleteMockHandlerResponse, DeleteRecordingHandlerData, DeleteRecordingHandlerError, DeleteRecordingHandlerResponse, DeleteRecordingShareData, DeleteRecordingShareError, DeleteRecordingShareResponse, DeleteSessionHandlerData, DeleteSessionHandlerError, DeleteSessionHandlerResponse, GetAuditionData, GetAuditionError, GetAuditionResponse, GetAuditionsData, GetAuditionsError, GetAuditionsResponse, GetDiaryData, GetDiaryDayData, GetDiaryDayError, GetDiaryDayResponse, GetDiaryError, GetDiaryResponse, GetMockData, GetMockError, GetMockResponse, GetMockSetupData, GetMockSetupError, GetMockSetupResponse, GetPieceData, GetPieceError, GetPieceResponse, GetPiecesData, GetPiecesError, GetPiecesResponse, GetReadinessData, GetReadinessError, GetReadinessResponse, GetRecordingAudioData, GetRecordingAudioError, GetRecordingAudioResponse, GetSettingsData, GetSettingsError, GetSettingsResponse, GetTodayData, GetTodayError, GetTodayResponse, PostAvailabilityData, PostAvailabilityError, PostAvailabilityResponse, PostMockData, PostMockError, PostMockRateData, PostMockRateError, PostMockRateResponse, PostMockResponse, PostMockSkipData, PostMockSkipError, PostMockSkipResponse, PostRecordingData, PostRecordingError, PostRecordingResponse, PostRecordingShareData, PostRecordingShareError, PostRecordingShareResponse, PostSessionData, PostSessionError, PostSessionResponse, PostSessionSkipData, PostSessionSkipError, PostSessionSkipResponse, PutAuditionsOrderData, PutAuditionsOrderError, PutAuditionsOrderResponse, PutBaselineData, PutBaselineError, PutBaselineResponse, PutEnrollmentData, PutEnrollmentError, PutEnrollmentResponse, PutLanguageData, PutLanguageError, PutLanguageResponse, PutSettingsData, PutSettingsError, PutSettingsResponse } from '../types.gen';
 
 export type QueryKey<TOptions extends Options> = [
     Pick<TOptions, 'baseUrl' | 'body' | 'headers' | 'path' | 'query'> & {
@@ -553,6 +553,23 @@ export const postSessionSkipMutation = (options?: Partial<Options<PostSessionSki
     const mutationOptions: UseMutationOptions<PostSessionSkipResponse, PostSessionSkipError, Options<PostSessionSkipData>> = {
         mutationFn: async (fnOptions) => {
             const { data } = await postSessionSkip({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+/**
+ * Delete one session, a skip marker included.
+ */
+export const deleteSessionHandlerMutation = (options?: Partial<Options<DeleteSessionHandlerData>>): UseMutationOptions<DeleteSessionHandlerResponse, DeleteSessionHandlerError, Options<DeleteSessionHandlerData>> => {
+    const mutationOptions: UseMutationOptions<DeleteSessionHandlerResponse, DeleteSessionHandlerError, Options<DeleteSessionHandlerData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await deleteSessionHandler({
                 ...options,
                 ...fnOptions,
                 throwOnError: true

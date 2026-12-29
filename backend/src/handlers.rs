@@ -389,13 +389,17 @@ pub struct DoneEntry {
 }
 
 /// A piece skipped today: by hand from its plan card, or dropped by
-/// the plan itself when time ran out (auto).
+/// the plan itself when time ran out (auto). The session ids are
+/// the skip marker rows behind the card, so the card can remove
+/// them.
 #[derive(Debug, Clone, Default, Serialize)]
 pub struct SkippedEntry {
     #[serde(rename = "P")]
     pub p: Piece,
     #[serde(rename = "Auto")]
     pub auto: bool,
+    #[serde(rename = "SessionIDs")]
+    pub session_ids: Vec<i64>,
 }
 
 /// One upcoming audition with the mean preparation of its linked
@@ -1400,31 +1404,37 @@ impl App {
         Ok(by_id)
     }
 
-    /// Today's skip markers by piece: true for plan-generated auto
-    /// skips, false for explicit ones. An explicit skip wins over
-    /// the plan's marker for the same piece.
-    pub fn skip_markers_today(&self, today: &str) -> DbResult<HashMap<i64, bool>> {
+    /// Today's skip markers by piece: the auto flag (true for
+    /// plan-generated auto skips, false for explicit ones; an
+    /// explicit skip wins over the plan's marker for the same
+    /// piece) and the marker session ids behind the card.
+    pub fn skip_markers_today(&self, today: &str) -> DbResult<HashMap<i64, (bool, Vec<i64>)>> {
         let rows = {
             let db = self.db.lock().unwrap_or_else(|p| p.into_inner());
             let mut stmt = db.prepare(
-                "SELECT piece_id, note FROM sessions
-				WHERE date = ? AND note IN ('skipped', 'postponed', 'auto-skipped')",
+                "SELECT id, piece_id, note FROM sessions
+				WHERE date = ? AND note IN ('skipped', 'postponed', 'auto-skipped')
+				ORDER BY id",
             )?;
 
             stmt.query_map(params![today], |row| {
-                Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?))
+                Ok((
+                    row.get::<_, i64>(0)?,
+                    row.get::<_, i64>(1)?,
+                    row.get::<_, String>(2)?,
+                ))
             })?
             .collect::<DbResult<Vec<_>>>()?
         };
-        let mut auto: HashMap<i64, bool> = HashMap::new();
-        for (pid, note) in rows {
-            if note == crate::db::NOTE_AUTO_SKIPPED {
-                auto.entry(pid).or_insert(true);
-            } else {
-                auto.insert(pid, false);
+        let mut marks: HashMap<i64, (bool, Vec<i64>)> = HashMap::new();
+        for (id, pid, note) in rows {
+            let mark = marks.entry(pid).or_insert((true, Vec::new()));
+            if note != crate::db::NOTE_AUTO_SKIPPED {
+                mark.0 = false;
             }
+            mark.1.push(id);
         }
-        Ok(auto)
+        Ok(marks)
     }
 
     /// Fill the skipped section of the home page: explicit skips
@@ -1443,8 +1453,8 @@ impl App {
         for e in &data.extra_done {
             shown.insert(e.p.id);
         }
-        let auto = self.skip_markers_today(today)?;
-        for (pid, is_auto) in &auto {
+        let marks = self.skip_markers_today(today)?;
+        for (pid, (is_auto, session_ids)) in &marks {
             if shown.contains(pid) {
                 continue;
             }
@@ -1452,6 +1462,7 @@ impl App {
             data.skipped.push(SkippedEntry {
                 p: p.clone(),
                 auto: *is_auto,
+                session_ids: session_ids.clone(),
             });
         }
         sort_skipped(&mut data.skipped);
@@ -1833,6 +1844,23 @@ pub fn mark_session(app: &App, lang: &str, piece_id: i64, note: &str) -> OpResul
         bpm: None,
         segment_id: None,
     })
+}
+
+/// Delete one session row; true when a row went. Every diary
+/// entry is a session row, a skip marker included, so this is
+/// the removal behind the diary day page.
+pub fn delete_session(app: &App, id: i64) -> OpResult<bool> {
+    if id <= 0 {
+        return Ok(false);
+    }
+    let changed = {
+        let db = app.db.lock().unwrap_or_else(|p| p.into_inner());
+        db.execute("DELETE FROM sessions WHERE id=?", params![id])?
+    };
+    if changed > 0 {
+        eprintln!("event session deleted id={id}");
+    }
+    Ok(changed > 0)
 }
 
 #[derive(Debug, Default, Serialize)]
@@ -2753,11 +2781,24 @@ impl App {
         }
         let pieces = self.list_pieces(0, "", "")?;
         let by_id: HashMap<i64, Piece> = pieces.iter().map(|p| (p.id, p.clone())).collect();
+        // A skipped-only piece carries only marker rows, so every
+        // session of its entry is a marker behind the card.
+        let marker_ids: HashMap<i64, Vec<i64>> = data
+            .entries
+            .iter()
+            .map(|e| {
+                (
+                    e.piece_id,
+                    e.sessions.iter().map(|s| s.id).collect::<Vec<i64>>(),
+                )
+            })
+            .collect();
         for (pid, is_auto) in skipped_ids {
             let Some(p) = by_id.get(pid) else { continue };
             data.skipped.push(SkippedEntry {
                 p: p.clone(),
                 auto: *is_auto,
+                session_ids: marker_ids.get(pid).cloned().unwrap_or_default(),
             });
         }
         let landed: HashSet<i64> = data.skipped.iter().map(|e| e.p.id).collect();
@@ -5052,8 +5093,8 @@ mod tests {
         assert_eq!(kept.len(), 1);
         assert_eq!(kept[0].piece.id, p1);
         let marks = app.skip_markers_today("2026-10-20").unwrap();
-        assert_eq!(marks.get(&p3), Some(&true));
-        assert_eq!(marks.get(&p2), Some(&true));
+        assert_eq!(marks.get(&p3).map(|m| m.0), Some(true));
+        assert_eq!(marks.get(&p2).map(|m| m.0), Some(true));
         let items = vec![plan_item(p1, 60, true), plan_item(p2, 60, false)];
         let kept = app
             .auto_skip_overflow(items, 0, AUTO_SKIP_GRACE_MIN, "2026-10-20")
@@ -5115,9 +5156,10 @@ mod tests {
         seed_session(&app, "2026-10-20", p3, 0, 0, "auto-skipped");
         seed_session(&app, "2026-10-20", p4, 45, 3, "");
         let marks = app.skip_markers_today("2026-10-20").unwrap();
-        assert_eq!(marks.get(&p1), Some(&false));
-        assert_eq!(marks.get(&p2), Some(&true));
-        assert_eq!(marks.get(&p3), Some(&false));
+        assert_eq!(marks.get(&p1).map(|m| m.0), Some(false));
+        assert_eq!(marks.get(&p2).map(|m| m.0), Some(true));
+        assert_eq!(marks.get(&p3).map(|m| m.0), Some(false));
+        assert_eq!(marks.get(&p3).map(|m| m.1.len()), Some(2));
         let pieces = vec![
             Piece {
                 id: p1,
@@ -5185,6 +5227,7 @@ mod tests {
                     ..Default::default()
                 },
                 auto: true,
+                session_ids: Vec::new(),
             },
             SkippedEntry {
                 p: Piece {
@@ -5192,6 +5235,7 @@ mod tests {
                     ..Default::default()
                 },
                 auto: false,
+                session_ids: Vec::new(),
             },
         ];
         sort_skipped(&mut entries);
@@ -5325,8 +5369,8 @@ mod tests {
         assert_eq!(kept.len(), 1);
         assert_eq!(kept[0].piece.id, p3);
         let marks = app.skip_markers_today("2026-10-20").unwrap();
-        assert_eq!(marks.get(&p1), Some(&true));
-        assert_eq!(marks.get(&p2), Some(&true));
+        assert_eq!(marks.get(&p1).map(|m| m.0), Some(true));
+        assert_eq!(marks.get(&p2).map(|m| m.0), Some(true));
     }
     #[test]
     fn pieces_pagination_helpers() {
