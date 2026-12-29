@@ -189,9 +189,12 @@ export default function Pieces() {
         page,
       },
     }),
+    // Previous data only keeps the filter options mounted; the
+    // list below flushes live instead of showing stale rows.
     placeholderData: keepPreviousData,
   });
   const data = query.data;
+  const flushing = query.isPlaceholderData;
 
   const goPage = (next: number) => {
     update({ page: next > 1 ? String(next) : "" });
@@ -203,7 +206,9 @@ export default function Pieces() {
       <PageHead
         overline="pieces.overline"
         title={t("pieces.title")}
-        subtitle={data ? tn("pieces.subtitle", data.total) : undefined}
+        subtitle={
+          data && !flushing ? tn("pieces.subtitle", data.total) : undefined
+        }
       />
 
       <Card className="mb-4 p-4">
@@ -275,8 +280,10 @@ export default function Pieces() {
         </form>
       </Card>
 
-      {!data ? (
-        <QueryState isPending={query.isPending} error={query.error} />
+      {query.error ? (
+        <QueryState isPending={false} error={query.error} />
+      ) : !data || flushing ? (
+        <QueryState isPending error={null} />
       ) : data.pieces.length === 0 ? (
         <Empty>{t("pieces.empty_filtered")}</Empty>
       ) : (

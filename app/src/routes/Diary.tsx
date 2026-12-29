@@ -1,5 +1,5 @@
-import { useQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 
 import { getDiaryOptions } from "@/client/@tanstack/react-query.gen";
@@ -175,13 +175,22 @@ export default function Diary() {
     .map(Number)
     .filter((n) => Number.isInteger(n) && n > 0);
   const page = Math.max(1, Number(params.get("page")) || 1);
-  const query = useQuery(
-    getDiaryOptions({
+  const query = useQuery({
+    ...getDiaryOptions({
       query: { c: selectedRaw || undefined, page },
     }),
-  );
+    // Previous data only keeps the filter chips mounted; the
+    // lists below flush live instead of showing stale rows.
+    placeholderData: keepPreviousData,
+  });
+  const flushing = query.isPlaceholderData;
+  const settledFilter = useRef(selectedRaw);
+  useEffect(() => {
+    if (!flushing && query.data) settledFilter.current = selectedRaw;
+  }, [flushing, query.data, selectedRaw]);
+  const filterFlushing = flushing && settledFilter.current !== selectedRaw;
 
-  if (query.isPending || query.error) {
+  if (!query.data || query.error) {
     return <QueryState isPending={query.isPending} error={query.error} />;
   }
   const data = query.data;
@@ -217,16 +226,17 @@ export default function Diary() {
             </Badge>
           </Link>
           {data.chips.map((chip) => {
-            const next = chip.selected
+            const isSelected = selected.includes(chip.id);
+            const next = isSelected
               ? selected.filter((id) => id !== chip.id)
               : [...selected, chip.id];
             return (
               <Link key={chip.id} to={diaryHref(next)}>
                 <Badge
-                  variant={chip.selected ? "default" : "outline"}
+                  variant={isSelected ? "default" : "outline"}
                   className={cn(
                     "gap-1.5",
-                    chip.past && !chip.selected && "opacity-60",
+                    chip.past && !isSelected && "opacity-60",
                   )}
                 >
                   <span className="max-w-48 truncate">{chip.name}</span>
@@ -238,7 +248,9 @@ export default function Diary() {
         </div>
       ) : null}
 
-      {data.prepMap.length > 0 ? (
+      {filterFlushing ? <QueryState isPending error={null} /> : null}
+
+      {!filterFlushing && data.prepMap.length > 0 ? (
         <section className="space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="font-display text-2xl font-semibold">
@@ -274,11 +286,11 @@ export default function Diary() {
             </span>
           </div>
         </section>
-      ) : data.filtered ? (
+      ) : !filterFlushing && data.filtered ? (
         <Empty>{t("diary.no_pieces_filter")}</Empty>
       ) : null}
 
-      {hasStats ? (
+      {!filterFlushing && hasStats ? (
         <section className="space-y-4">
           <h2 className="font-display text-2xl font-semibold">
             {t("stats.title")}
@@ -394,7 +406,9 @@ export default function Diary() {
       ) : null}
 
       <section className="space-y-3">
-        {data.days.length === 0 ? (
+        {flushing ? (
+          <QueryState isPending error={null} />
+        ) : data.days.length === 0 ? (
           <Empty>{t("diary.no_days")}</Empty>
         ) : (
           data.days.map((day) => (
@@ -431,7 +445,7 @@ export default function Diary() {
             </Link>
           ))
         )}
-        {data.pages > 1 ? (
+        {!flushing && data.pages > 1 ? (
           <nav className="flex flex-wrap items-center justify-between gap-2 pt-2">
             {data.page > 1 ? (
               <Button
