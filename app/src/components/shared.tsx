@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from "react";
+import { toast } from "sonner";
 
 import { getLang, type MessageKey, subscribeLang, t } from "@/lib/i18n";
 import { getTheme, subscribeTheme } from "@/lib/theme";
@@ -84,6 +85,16 @@ export function errorMessage(error: unknown): string {
   return t("err.internal" as MessageKey) === "err.internal"
     ? "Error"
     : t("err.internal" as MessageKey);
+}
+
+/** Confirmation toast for a successful form submission. */
+export function toastSuccess(key: MessageKey): void {
+  toast.success(t(key));
+}
+
+/** Error toast for a failed form submission; fields stay. */
+export function toastFailure(error: unknown): void {
+  toast.error(errorMessage(error));
 }
 
 export function Empty({

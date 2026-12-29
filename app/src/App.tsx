@@ -23,6 +23,7 @@ import { Link, NavLink, Route, Routes } from "react-router";
 import { getSettingsOptions } from "./client/@tanstack/react-query.gen";
 import { QueryState, useLang, useTheme } from "./components/shared";
 import { Button } from "./components/ui/button";
+import { Toaster } from "./components/ui/sonner";
 import { setLang, t } from "./lib/i18n";
 import { cycleTheme } from "./lib/theme";
 import {
@@ -178,6 +179,7 @@ export default function App() {
       </main>
 
       <TimerBar />
+      <Toaster richColors position="top-center" />
 
       <nav
         aria-label={t("nav.label")}
