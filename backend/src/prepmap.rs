@@ -221,6 +221,17 @@ impl App {
         Ok((levels, means))
     }
 
+    /// Fill level and prep on each audition with today's
+    /// preparation values, for the standard audition card.
+    pub fn stamp_audition_prep(&self, auditions: &mut [crate::db::Audition]) -> Result<()> {
+        let (levels, means) = self.audition_prep_stats()?;
+        for aud in auditions.iter_mut() {
+            aud.level = levels.get(&aud.id).copied().unwrap_or(0);
+            aud.prep = means.get(&aud.id).copied().unwrap_or(0.0);
+        }
+        Ok(())
+    }
+
     /// Fill level and prep on each piece and on its linked auditions
     /// with today's preparation values, for cards and chips.
     pub fn stamp_prep_levels(&self, pieces: &mut [crate::db::Piece]) -> Result<()> {

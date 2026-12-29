@@ -40,6 +40,7 @@ function audition(): Audition {
     city: "Example",
     date: "2027-01-09",
     enrolled: true,
+    excerpt: "",
     id: 3,
     instrument: "cello",
     level: 2,
@@ -146,6 +147,15 @@ afterEach(async () => {
 });
 
 describe("mock setup form", () => {
+  it("shows the standard audition card", async () => {
+    await render();
+    expect(container.textContent).toContain("Example hall (Fila)");
+    expect(container.textContent).toContain("Enrolled");
+    expect(
+      container.querySelector('[aria-label="Confidence 50%"]'),
+    ).not.toBeNull();
+  });
+
   it("toasts confirmation and navigates on success", async () => {
     await render();
     await chooseSample();

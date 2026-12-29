@@ -36,6 +36,7 @@ import type {
   PlanItem,
   Today as TodayData,
 } from "@/client/types.gen";
+import { AuditionCard, PieceCard } from "@/components/cards";
 import { Recorder } from "@/components/recorder";
 import {
   errorMessage,
@@ -48,15 +49,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input, Label, Progress, Select } from "@/components/ui/input";
-import {
-  fmtDate,
-  fmtInt,
-  fmtNum,
-  getLang,
-  type MessageKey,
-  t,
-  tn,
-} from "@/lib/i18n";
+import { fmtInt, fmtNum, getLang, t, tn } from "@/lib/i18n";
 import {
   clearTimer,
   elapsedMs,
@@ -93,12 +86,6 @@ function longDate(iso: string): string {
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
-function kindLabel(kind: string): string {
-  const key = `kind.${kind}` as MessageKey;
-  const text = t(key);
-  return text === key ? kind : text;
-}
-
 /** Round half to even, as the legacy f0/confidence labels did. */
 function roundHalfEven(value: number): number {
   const floor = Math.floor(value);
@@ -132,60 +119,6 @@ function useInvalidateToday() {
 }
 
 // ---------- small shared pieces ----------
-
-const LEVEL_COLORS = ["#ede9dc", "#dfe6cf", "#b7cda2", "#7ea26d", "#4c6b43"];
-
-function PrepDot({ prep, level }: { prep: number; level: number }) {
-  const label = t("prep.label", Math.round(prep * 100));
-  return (
-    <span
-      role="img"
-      aria-label={label}
-      title={label}
-      className="inline-block h-2.5 w-2.5 shrink-0 rounded-full shadow-[inset_0_0_0_1px_rgb(33_28_21/22%)]"
-      style={{
-        backgroundColor:
-          LEVEL_COLORS[Math.max(0, Math.min(4, Math.round(level)))],
-      }}
-    />
-  );
-}
-
-function AuditionChips({ auditions }: { auditions: Audition[] }) {
-  if (auditions.length === 0) return null;
-  return (
-    <div className="flex flex-wrap gap-1.5">
-      {auditions.map((audition) => (
-        <Badge
-          key={audition.id}
-          variant="outline"
-          className="max-w-full gap-1.5"
-        >
-          <span className="truncate">{audition.name}</span>
-          <PrepDot prep={audition.prep} level={audition.level} />
-        </Badge>
-      ))}
-    </div>
-  );
-}
-
-function PieceLinks({ pieces }: { pieces: Piece[] }) {
-  return (
-    <>
-      {pieces.map((piece, index) => (
-        <span key={piece.id}>
-          {index > 0 ? " · " : null}
-          <Link
-            to={`/diary/piece/${piece.id}`}
-            className="hover:text-primary hover:underline"
-          >
-            {titleOf(piece)}
-          </Link>
-        </span>
-      ))}
-    </>
-  );
-}
 
 function SectionHead({ title, meta }: { title: string; meta?: ReactNode }) {
   return (
@@ -491,16 +424,20 @@ function PlanCard({
   }
 
   return (
-    <Card
+    <PieceCard
+      piece={item.piece}
+      pieces={pool ?? undefined}
+      titleAs="h3"
+      auditions={item.upcoming}
+      kind={pool ? null : undefined}
+      movement={pool ? "" : undefined}
+      excerpt={pool ? "" : undefined}
+      note={pool ? "" : undefined}
       className={cn(
-        "relative h-full space-y-3 p-4 sm:p-5",
+        "h-full",
         primary && "border-primary/60 shadow-md ring-1 ring-primary/30",
       )}
-    >
-      <span className="absolute top-4 right-4">
-        <PrepDot prep={item.piece.prep} level={item.piece.level} />
-      </span>
-      <div className="flex items-start gap-3 pr-6">
+      leading={
         <span
           aria-hidden="true"
           className={cn(
@@ -512,23 +449,12 @@ function PlanCard({
         >
           {rank}
         </span>
-        <div className="min-w-0 space-y-1.5">
-          <h3
-            className={cn(
-              "font-display font-semibold tracking-tight",
-              primary ? "text-2xl" : "text-lg",
-            )}
-          >
-            <PieceLinks pieces={pool ?? [item.piece]} />
-          </h3>
-          <div className="flex flex-wrap items-center gap-1.5 text-sm text-muted-foreground">
+      }
+      badges={
+        pool || item.logged > 0 ? (
+          <>
             {pool ? (
               <Badge variant="secondary">{t("link.optional")}</Badge>
-            ) : (
-              <Badge variant="secondary">{kindLabel(item.piece.kind)}</Badge>
-            )}
-            {!pool && item.piece.movement ? (
-              <span>{item.piece.movement}</span>
             ) : null}
             {item.logged > 0 ? (
               <Badge variant="done">
@@ -536,20 +462,23 @@ function PlanCard({
                 {dur(item.logged)}
               </Badge>
             ) : null}
-          </div>
+          </>
+        ) : undefined
+      }
+      meta={
+        <>
           {item.segments.length > 0 ? (
-            <p className="text-sm text-muted-foreground">
+            <p>
               {t("segment.parts")}:{" "}
               {item.segments.map((segment) => segment.label).join(", ")}
             </p>
           ) : null}
-          <AuditionChips auditions={item.upcoming} />
-          <p className="text-sm font-medium text-primary">
+          <p className="font-medium text-primary">
             {t("today.suggested", dur(item.minutes))}
           </p>
-        </div>
-      </div>
-
+        </>
+      }
+    >
       <WhyToday item={item} />
 
       <form onSubmit={submit} className="space-y-3">
@@ -692,7 +621,7 @@ function PlanCard({
           </div>
         ) : null}
       </details>
-    </Card>
+    </PieceCard>
   );
 }
 
@@ -1042,17 +971,7 @@ function BaselineCard({ piece }: { piece: Piece }) {
     onError: toastFailure,
   });
   return (
-    <Card className="space-y-3 p-4">
-      <div className="space-y-1.5">
-        <h3 className="font-display text-lg font-semibold tracking-tight">
-          <PieceLinks pieces={[piece]} />
-        </h3>
-        <div className="flex flex-wrap items-center gap-1.5 text-sm text-muted-foreground">
-          <Badge variant="secondary">{kindLabel(piece.kind)}</Badge>
-          {piece.movement ? <span>{piece.movement}</span> : null}
-        </div>
-        <AuditionChips auditions={piece.auditions} />
-      </div>
+    <PieceCard piece={piece} titleAs="h3">
       <form
         className="flex flex-wrap items-end gap-3"
         onSubmit={(event) => {
@@ -1083,7 +1002,7 @@ function BaselineCard({ piece }: { piece: Piece }) {
         </Button>
       </form>
       <FormError error={save.error} />
-    </Card>
+    </PieceCard>
   );
 }
 
@@ -1092,30 +1011,25 @@ function BaselineCard({ piece }: { piece: Piece }) {
 function ReadinessSummary({ data }: { data: TodayData }) {
   if (data.readiness.length === 0) return null;
   return (
-    <Card className="space-y-3 p-4 sm:p-5">
-      <SectionHead title={t("readiness.title")} />
-      <div className="space-y-3">
-        {data.readiness.map((row) => (
-          <Link
-            key={row.id}
-            to={`/auditions/${row.id}`}
-            className="block space-y-1.5 rounded-md focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-          >
-            <div className="flex flex-wrap items-baseline gap-x-2 text-sm">
-              <span className="font-medium">{row.name}</span>
-              <span className="text-muted-foreground">
-                {fmtDate(row.date)} · {tn("days.in", row.days)} ·{" "}
-                {tn("pieces.count", row.pieces)}
-              </span>
-              <span className="ml-auto font-display text-lg font-semibold tabular-nums">
-                {fmtInt(row.pct)}%
-              </span>
-            </div>
-            <Progress value={row.pct} />
-          </Link>
-        ))}
+    <Card className="overflow-hidden">
+      <div className="px-4 pt-4">
+        <SectionHead title={t("readiness.title")} />
       </div>
-      <p className="text-sm text-muted-foreground">{t("readiness.note")}</p>
+      <ul className="divide-y border-t">
+        {data.readiness.map((row) => (
+          <AuditionCard key={row.id} audition={row.audition} frame="row">
+            <div className="space-y-1.5">
+              <p className="text-sm text-muted-foreground">
+                {tn("days.in", row.days)} · {tn("pieces.count", row.pieces)}
+              </p>
+              <Progress value={row.pct} />
+            </div>
+          </AuditionCard>
+        ))}
+      </ul>
+      <p className="border-t px-4 py-3 text-sm text-muted-foreground">
+        {t("readiness.note")}
+      </p>
     </Card>
   );
 }
@@ -1209,19 +1123,19 @@ function StudyStrip({ ranked }: { ranked: PlanItem[] }) {
           {ranked.map((item) => {
             const pool = item.pool.length > 0 ? item.pool : null;
             return (
-              <Card
+              <PieceCard
                 key={item.piece.id}
-                className="w-[85%] shrink-0 snap-start space-y-2 p-4 sm:w-72"
-              >
-                <h3 className="font-display text-base font-semibold tracking-tight">
-                  {item.leader ? (
-                    <PieceLinks pieces={[item.leader]} />
-                  ) : (
-                    <PieceLinks pieces={pool ?? [item.piece]} />
-                  )}
-                </h3>
-                <div className="flex flex-wrap items-center gap-1.5 text-sm text-muted-foreground">
-                  {pool ? (
+                piece={item.leader ?? item.piece}
+                pieces={item.leader ? [item.leader] : (pool ?? undefined)}
+                titleAs="h3"
+                auditions={item.upcoming}
+                kind={pool ? null : undefined}
+                movement={pool ? (item.leader?.movement ?? "") : undefined}
+                excerpt={pool ? "" : undefined}
+                note={pool ? "" : undefined}
+                className="w-[85%] shrink-0 snap-start sm:w-72"
+                badges={
+                  pool ? (
                     <>
                       <Badge variant="secondary">{t("link.optional")}</Badge>
                       {item.hidden > 0 ? (
@@ -1229,32 +1143,23 @@ function StudyStrip({ ranked }: { ranked: PlanItem[] }) {
                           {t("prepmap.hidden", item.hidden)}
                         </Badge>
                       ) : null}
-                      {item.leader?.movement ? (
-                        <span>{item.leader.movement}</span>
-                      ) : null}
                     </>
-                  ) : (
-                    <>
-                      <Badge variant="secondary">
-                        {kindLabel(item.piece.kind)}
-                      </Badge>
-                      {item.piece.movement ? (
-                        <span>{item.piece.movement}</span>
-                      ) : null}
-                    </>
-                  )}
-                </div>
-                {item.segments.length > 0 ? (
-                  <p className="text-sm text-muted-foreground">
-                    {t("segment.parts")}:{" "}
-                    {item.segments.map((segment) => segment.label).join(", ")}
-                  </p>
-                ) : null}
-                <AuditionChips auditions={item.upcoming} />
-                <p className="text-sm text-muted-foreground">
-                  {t("today.why", fmtNum(item.score))}
-                </p>
-              </Card>
+                  ) : undefined
+                }
+                meta={
+                  <>
+                    {item.segments.length > 0 ? (
+                      <p>
+                        {t("segment.parts")}:{" "}
+                        {item.segments
+                          .map((segment) => segment.label)
+                          .join(", ")}
+                      </p>
+                    ) : null}
+                    <p>{t("today.why", fmtNum(item.score))}</p>
+                  </>
+                }
+              />
             );
           })}
         </div>
@@ -1290,40 +1195,45 @@ function StudyStrip({ ranked }: { ranked: PlanItem[] }) {
 // ---------- done and skipped ----------
 
 function DoneCard({
+  piece,
   pieces,
   badge,
-  kind,
   auditions,
   segments,
 }: {
-  pieces: Piece[];
+  /** Representative piece: preparation pin and identity. */
+  piece: Piece;
+  /** Title links for a choice pool; defaults to [piece]. */
+  pieces?: Piece[];
   badge: ReactNode;
-  kind: string | null;
   auditions: Audition[];
   segments?: string[];
 }) {
+  const pool = pieces !== undefined;
   return (
-    <Card className="space-y-2 p-4">
-      <div className="flex items-start justify-between gap-3">
-        <h3 className="min-w-0 font-display text-base font-semibold tracking-tight">
-          <PieceLinks pieces={pieces} />
-        </h3>
-        {badge}
-      </div>
-      <div className="flex flex-wrap items-center gap-1.5">
-        {kind ? (
-          <Badge variant="secondary">{kindLabel(kind)}</Badge>
-        ) : (
+    <PieceCard
+      piece={piece}
+      pieces={pieces}
+      titleAs="h3"
+      auditions={auditions}
+      kind={pool ? null : undefined}
+      movement={pool ? "" : undefined}
+      excerpt={pool ? "" : undefined}
+      note={pool ? "" : undefined}
+      actions={badge}
+      badges={
+        pool ? (
           <Badge variant="secondary">{t("link.optional")}</Badge>
-        )}
-        <AuditionChips auditions={auditions} />
-      </div>
-      {segments && segments.length > 0 ? (
-        <p className="text-sm text-muted-foreground">
-          {t("segment.parts")}: {segments.join(", ")}
-        </p>
-      ) : null}
-    </Card>
+        ) : undefined
+      }
+      meta={
+        segments && segments.length > 0 ? (
+          <p>
+            {t("segment.parts")}: {segments.join(", ")}
+          </p>
+        ) : undefined
+      }
+    />
   );
 }
 
@@ -1343,15 +1253,14 @@ function DoneSkipped({ data }: { data: TodayData }) {
         {practiced.map((item) => (
           <DoneCard
             key={`done-${item.piece.id}`}
-            pieces={item.pool.length > 0 ? item.pool : [item.piece]}
-            kind={item.pool.length > 0 ? null : item.piece.kind}
+            piece={item.piece}
+            pieces={item.pool.length > 0 ? item.pool : undefined}
             auditions={item.upcoming}
             segments={item.segments.map((segment) => segment.label)}
             badge={
               <Badge variant="done" className="shrink-0 gap-1.5">
                 <Check className="h-3.5 w-3.5" />
                 {dur(item.logged)}
-                <PrepDot prep={item.piece.prep} level={item.piece.level} />
               </Badge>
             }
           />
@@ -1359,14 +1268,12 @@ function DoneSkipped({ data }: { data: TodayData }) {
         {data.extraDone.map((entry) => (
           <DoneCard
             key={`extra-${entry.piece.id}`}
-            pieces={[entry.piece]}
-            kind={entry.piece.kind}
+            piece={entry.piece}
             auditions={entry.piece.auditions}
             badge={
               <Badge variant="done" className="shrink-0 gap-1.5">
                 <Check className="h-3.5 w-3.5" />
                 {dur(entry.logged)}
-                <PrepDot prep={entry.piece.prep} level={entry.piece.level} />
               </Badge>
             }
           />
@@ -1374,15 +1281,13 @@ function DoneSkipped({ data }: { data: TodayData }) {
         {data.skipped.map((entry) => (
           <DoneCard
             key={`skipped-${entry.piece.id}`}
-            pieces={[entry.piece]}
-            kind={entry.piece.kind}
+            piece={entry.piece}
             auditions={entry.piece.auditions}
             badge={
               <Badge variant="muted" className="shrink-0 gap-1.5">
                 {entry.auto
                   ? t("today.skipped_plan_badge")
                   : t("today.skipped_badge")}
-                <PrepDot prep={entry.piece.prep} level={entry.piece.level} />
               </Badge>
             }
           />

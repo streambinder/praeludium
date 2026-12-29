@@ -1,131 +1,15 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { ChevronLeft, ChevronRight, Search } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Link, useSearchParams } from "react-router";
+import { useSearchParams } from "react-router";
 
 import { getPiecesOptions } from "@/client/@tanstack/react-query.gen";
-import type { Piece } from "@/client/types.gen";
+import { PieceCard } from "@/components/cards";
 import { Empty, PageHead, QueryState, useLang } from "@/components/shared";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input, Label, Select } from "@/components/ui/input";
-import { fmtDate, type MessageKey, t, tn } from "@/lib/i18n";
-import { cn } from "@/lib/utils";
-
-const LEVEL_BG = ["#ede9dc", "#dfe6cf", "#b7cda2", "#7ea26d", "#4c6b43"];
-
-export function prepPct(prep: number): number {
-  return Math.round(prep * 100);
-}
-
-/** Preparation dot with percentage tooltip (hover, focus, tap). */
-export function PrepPin({
-  prep,
-  level,
-  className,
-  align = "right",
-}: {
-  prep: number;
-  level: number;
-  className?: string;
-  /** Tooltip side: pins at the left edge open rightward. */
-  align?: "left" | "right";
-}) {
-  const label = t("prep.label", prepPct(prep));
-  return (
-    <button
-      type="button"
-      title={label}
-      aria-label={label}
-      className={cn(
-        "group relative inline-flex shrink-0 cursor-pointer items-center rounded-full p-0.5",
-        "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-        className,
-      )}
-    >
-      <span
-        aria-hidden="true"
-        className="block h-2.5 w-2.5 rounded-full shadow-[inset_0_0_0_1px_rgb(33_28_21/22%)]"
-        style={{ backgroundColor: LEVEL_BG[Math.min(4, Math.max(0, level))] }}
-      />
-      <span
-        aria-hidden="true"
-        className={cn(
-          "pointer-events-none absolute bottom-full z-40 mb-1.5 rounded-full",
-          align === "left" ? "left-0" : "right-0",
-          "bg-foreground px-2 py-1 text-[11px] leading-none font-semibold whitespace-nowrap text-background shadow",
-          "translate-y-0.5 opacity-0 transition group-hover:translate-y-0 group-hover:opacity-100",
-          "group-focus-visible:translate-y-0 group-focus-visible:opacity-100",
-          "group-focus:translate-y-0 group-focus:opacity-100",
-        )}
-      >
-        {label}
-      </span>
-    </button>
-  );
-}
-
-function kindLabel(kind: string): string {
-  return t(`kind.${kind}` as MessageKey);
-}
-
-function PieceRow({ piece }: { piece: Piece }) {
-  const upcoming = piece.auditions
-    .filter((a) => !a.past)
-    .sort((a, b) => a.date.localeCompare(b.date))[0];
-  return (
-    <li className="flex gap-3 px-4 py-3">
-      <div className="min-w-0 flex-1">
-        <div className="flex items-start gap-2">
-          <PrepPin prep={piece.prep} level={piece.level} className="mt-0.5" />
-          <p className="min-w-0 flex-1 leading-snug font-medium break-words">
-            <Link
-              to={`/diary/piece/${piece.id}`}
-              className="hover:text-primary hover:underline hover:underline-offset-4"
-            >
-              {piece.composer} — {piece.work}
-            </Link>
-          </p>
-          {!piece.hasActive ? (
-            <Badge variant="muted" className="shrink-0">
-              {t("pieces.no_active")}
-            </Badge>
-          ) : null}
-        </div>
-        <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 pl-6 text-sm text-muted-foreground">
-          <Badge variant="secondary">{kindLabel(piece.kind)}</Badge>
-          {piece.movement ? <span>{piece.movement}</span> : null}
-        </div>
-        {piece.auditions.length > 0 ? (
-          <div className="mt-2 flex flex-wrap gap-1.5 pl-6">
-            {piece.auditions.map((a) => (
-              <Badge
-                key={a.id}
-                variant={a.past ? "muted" : "outline"}
-                className="max-w-full gap-1 pr-1.5"
-              >
-                <span className="truncate">{a.name}</span>
-                <PrepPin prep={a.prep} level={a.level} />
-              </Badge>
-            ))}
-          </div>
-        ) : null}
-      </div>
-      <div className="shrink-0 text-right">
-        <p className="font-display text-xl leading-none font-semibold tabular-nums">
-          {prepPct(piece.prep)}
-          <span className="text-sm text-muted-foreground">%</span>
-        </p>
-        {upcoming ? (
-          <p className="mt-1 text-xs whitespace-nowrap text-muted-foreground tabular-nums">
-            {fmtDate(upcoming.date)}
-          </p>
-        ) : null}
-      </div>
-    </li>
-  );
-}
+import { t, tn } from "@/lib/i18n";
 
 function pageWindow(page: number, pages: number): (number | "…")[] {
   if (pages <= 7) return Array.from({ length: pages }, (_, i) => i + 1);
@@ -294,7 +178,7 @@ export default function Pieces() {
           <Card className="overflow-visible">
             <ul className="divide-y">
               {data.pieces.map((piece) => (
-                <PieceRow key={piece.id} piece={piece} />
+                <PieceCard key={piece.id} piece={piece} frame="row" />
               ))}
             </ul>
           </Card>

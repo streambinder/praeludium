@@ -3,6 +3,10 @@
   "audition.date_label": "Audição: %s",
   "audition.priority_label": "Prioridade %d/5",
   "auditions.past_badge": "passado",
+  "auditions.past_count": {
+    "one": "+%d passada",
+    "other": "+%d passadas"
+  },
   "auditions.enroll": "Inscrever-se",
   "auditions.enrolled_badge": "Inscrita",
   "auditions.intro_a": "As prioridades (1-5) entram na fórmula do plano diário. As audições com data passada saem do plano por si só e são marcadas ",

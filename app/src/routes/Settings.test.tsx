@@ -5,7 +5,7 @@ import { MemoryRouter } from "react-router";
 import { toast } from "sonner";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { Settings as SettingsData } from "@/client/types.gen";
+import type { Audition, Settings as SettingsData } from "@/client/types.gen";
 import { setLang } from "@/lib/i18n";
 import Settings from "./Settings";
 
@@ -48,6 +48,29 @@ function settingsData(overrides: Partial<SettingsData> = {}): SettingsData {
     recordingsCount: 0,
     recordingsSizeBytes: 0,
     ...overrides,
+  };
+}
+
+function audition(): Audition {
+  return {
+    city: "Example",
+    date: "2027-01-09",
+    enrolled: true,
+    excerpt: "",
+    id: 3,
+    instrument: "cello",
+    level: 2,
+    name: "Example audition",
+    note: "",
+    obligationRole: "",
+    optional: false,
+    past: false,
+    prep: 0.5,
+    role: "Fila",
+    roundName: "",
+    segmentLabels: [],
+    theaterName: "Example hall",
+    weight: 9.75,
   };
 }
 
@@ -192,5 +215,18 @@ describe("language form", () => {
     expect(toast.error).toHaveBeenCalledWith("boom");
     expect(toast.success).not.toHaveBeenCalled();
     expect(field<HTMLSelectElement>("settings-language").value).toBe("de");
+  });
+});
+
+describe("audition priorities", () => {
+  it("shows the standard card with dot and enrolled badge, no weight", async () => {
+    state.settings = settingsData({ auditions: [audition()] });
+    await render();
+    expect(container.textContent).toContain("Example hall (Fila)");
+    expect(container.textContent).toContain("Enrolled");
+    expect(container.textContent).not.toContain("9.75");
+    expect(
+      container.querySelector('[aria-label="Confidence 50%"]'),
+    ).not.toBeNull();
   });
 });

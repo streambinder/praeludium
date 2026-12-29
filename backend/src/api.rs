@@ -119,6 +119,8 @@ pub struct Audition {
     pub past: bool,
     pub enrolled: bool,
     pub note: String,
+    /// Per-link excerpt, empty outside a piece link.
+    pub excerpt: String,
     pub round_id: Option<i64>,
     pub round_name: String,
     pub segment_labels: Vec<String>,
@@ -143,6 +145,7 @@ impl From<&db::Audition> for Audition {
             past: c.past,
             enrolled: c.enrolled,
             note: c.note.clone(),
+            excerpt: c.excerpt.clone(),
             round_id: c.round_id,
             round_name: c.round_name.clone(),
             segment_labels: c.segment_labels.clone(),
@@ -587,6 +590,8 @@ pub struct ReadinessRow {
     pub days: i64,
     pub pieces: i64,
     pub pct: i64,
+    /// The audition itself, preparation stamped.
+    pub audition: Audition,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -697,6 +702,7 @@ impl From<&TodayData> for Today {
                     days: r.days,
                     pieces: r.pieces,
                     pct: r.pct,
+                    audition: Audition::from(&r.audition),
                 })
                 .collect(),
             segments,
@@ -878,6 +884,10 @@ pub struct AuditionChip {
     pub selected: bool,
     pub level: i64,
     pub prep: f64,
+    pub theater_name: String,
+    pub role: String,
+    pub obligation_role: String,
+    pub enrolled: bool,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -925,6 +935,10 @@ impl From<&DiaryData> for Diary {
                     selected: c.selected,
                     level: c.level,
                     prep: c.prep,
+                    theater_name: c.theater_name.clone(),
+                    role: c.role.clone(),
+                    obligation_role: c.obligation_role.clone(),
+                    enrolled: c.enrolled,
                 })
                 .collect(),
             filtered: d.filtered,
