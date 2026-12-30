@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { Audition } from "@/client/types.gen";
+import { TooltipProvider } from "@/components/ui/tooltip";
 import { setLang } from "@/lib/i18n";
 import MockSetup from "./MockSetup";
 
@@ -80,11 +81,13 @@ async function render() {
   await act(async () => {
     root.render(
       <QueryClientProvider client={client}>
-        <MemoryRouter initialEntries={["/auditions/3/mock"]}>
-          <Routes>
-            <Route path="/auditions/:id/mock" element={<MockSetup />} />
-          </Routes>
-        </MemoryRouter>
+        <TooltipProvider delayDuration={0}>
+          <MemoryRouter initialEntries={["/auditions/3/mock"]}>
+            <Routes>
+              <Route path="/auditions/:id/mock" element={<MockSetup />} />
+            </Routes>
+          </MemoryRouter>
+        </TooltipProvider>
       </QueryClientProvider>,
     );
   });
