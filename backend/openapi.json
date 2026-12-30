@@ -3623,6 +3623,7 @@
           "planTotal",
           "extraDone",
           "skipped",
+          "mocks",
           "baseline",
           "baselineDone",
           "baselineTotal",
@@ -3694,6 +3695,13 @@
           "loggedPct": {
             "type": "integer",
             "format": "int64"
+          },
+          "mocks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DayMock"
+            },
+            "description": "Rated mocks held today, as on the diary day."
           },
           "noBudget": {
             "type": "boolean"

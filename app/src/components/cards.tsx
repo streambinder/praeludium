@@ -2,7 +2,7 @@ import { Calendar, Check, History, MapPin, Music, Trophy } from "lucide-react";
 import * as React from "react";
 import { Link } from "react-router";
 
-import type { Audition, Piece } from "@/client/types.gen";
+import type { Audition, DayMock, Piece } from "@/client/types.gen";
 import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
 import {
@@ -10,7 +10,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
-import { fmtDate, type MessageKey, t, tn } from "@/lib/i18n";
+import { fmtDate, fmtNum, type MessageKey, t, tn } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 
 /**
@@ -669,3 +669,44 @@ export const AuditionCard = React.forwardRef<HTMLElement, AuditionCardProps>(
     );
   },
 );
+
+/**
+ * The one mock entry, linking to its summary: the diary day
+ * row and the homepage done card render this same entry.
+ * frame "row" is a list item for a divide-y list; frame
+ * "card" is a standalone card. The whole entry is the link.
+ */
+export function MockCard({
+  mock,
+  frame = "card",
+}: {
+  mock: DayMock;
+  frame?: Frame;
+}) {
+  const body = (
+    <Link
+      to={`/auditions/${mock.auditionId}/mock/${mock.mockId}`}
+      className="block px-4 py-3 transition hover:bg-secondary/50"
+    >
+      <div className="space-y-1">
+        <div className="flex flex-wrap items-start justify-between gap-2">
+          <strong className="min-w-0 break-words">
+            {t("mock.title")} · {mock.auditionName}
+          </strong>
+          <Badge>{t("mock.mean", fmtNum(mock.mean))}/5</Badge>
+        </div>
+        <p className="text-sm text-muted-foreground">
+          {t("mock.progress", mock.rated, mock.total)}
+          {mock.skipped > 0
+            ? ` · ${t("mock.skipped_count", mock.skipped)}`
+            : ""}
+          {mock.roundName ? ` · ${mock.roundName}` : ""}
+        </p>
+      </div>
+    </Link>
+  );
+  if (frame === "row") {
+    return <li>{body}</li>;
+  }
+  return <Card className="overflow-hidden">{body}</Card>;
+}

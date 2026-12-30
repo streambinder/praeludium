@@ -140,6 +140,7 @@ function todayData(overrides: Partial<TodayData> = {}): TodayData {
     items: [],
     logged: 0,
     loggedPct: 0,
+    mocks: [],
     noBudget: false,
     openCount: 0,
     pieces: [piece(1)],
@@ -483,6 +484,34 @@ describe("standard cards", () => {
     );
     expect(piecePins.length).toBe(5);
     expect(pins.length).toBe(11);
+  });
+
+  it("shows today's mock entry in the done section, as in the diary", async () => {
+    state.today = todayData({
+      mocks: [
+        {
+          auditionId: 7,
+          auditionName: "Teatro Esempio Violoncello",
+          mean: 4,
+          mockId: 11,
+          rated: 3,
+          roundName: "Finale",
+          skipped: 1,
+          total: 4,
+        },
+      ],
+    });
+    await render();
+    const text = container.textContent ?? "";
+    expect(text).toContain("Done and skipped");
+    expect(text).toContain("1 mock audition");
+    expect(text).toContain("Mock audition · Teatro Esempio Violoncello");
+    expect(text).toContain("average 4.0/5");
+    expect(text).toContain("3 of 4");
+    expect(text).toContain("1 skipped");
+    expect(text).toContain("Finale");
+    const link = container.querySelector('a[href="/auditions/7/mock/11"]');
+    expect(link).not.toBeNull();
   });
 
   it("renders the baseline identity with its pin", async () => {

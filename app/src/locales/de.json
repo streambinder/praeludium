@@ -323,6 +323,10 @@
   "today.log": "Eintragen",
   "today.logged_today": "heute eingetragen",
   "today.manual": "Einheit von Hand eintragen",
+  "today.mock_count": {
+    "one": "%d simuliertes Probespiel",
+    "other": "%d simulierte Probespiele"
+  },
   "today.minutes": "Minuten",
   "today.no_budget": "Heute haben Sie nur Termine: keine Übungszeit. Trotzdem einen schönen Tag 🎻",
   "today.note_ph": "wie lief es?",

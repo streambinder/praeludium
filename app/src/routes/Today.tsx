@@ -36,7 +36,7 @@ import type {
   PlanItem,
   Today as TodayData,
 } from "@/client/types.gen";
-import { AuditionCard, PieceCard } from "@/components/cards";
+import { AuditionCard, MockCard, PieceCard } from "@/components/cards";
 import { Recorder } from "@/components/recorder";
 import {
   errorMessage,
@@ -1239,9 +1239,18 @@ function DoneCard({
 
 function DoneSkipped({ data }: { data: TodayData }) {
   const practiced = data.items.filter((item) => item.practiced);
-  if (data.doneCount === 0 && data.skipped.length === 0) return null;
+  if (
+    data.doneCount === 0 &&
+    data.skipped.length === 0 &&
+    data.mocks.length === 0
+  ) {
+    return null;
+  }
   const meta = [
     tn("today.done_count", data.doneCount),
+    ...(data.mocks.length > 0
+      ? [tn("today.mock_count", data.mocks.length)]
+      : []),
     ...(data.skipped.length > 0
       ? [tn("today.skipped_count", data.skipped.length)]
       : []),
@@ -1250,6 +1259,9 @@ function DoneSkipped({ data }: { data: TodayData }) {
     <section>
       <SectionHead title={t("today.done_skipped")} meta={meta} />
       <div className="grid gap-3 md:grid-cols-2">
+        {data.mocks.map((mock) => (
+          <MockCard key={`mock-${mock.mockId}`} mock={mock} />
+        ))}
         {practiced.map((item) => (
           <DoneCard
             key={`done-${item.piece.id}`}

@@ -638,6 +638,10 @@ export type Today = {
     items: Array<PlanItem>;
     logged: number;
     loggedPct: number;
+    /**
+     * Rated mocks held today, as on the diary day.
+     */
+    mocks: Array<DayMock>;
     noBudget: boolean;
     openCount: number;
     /**

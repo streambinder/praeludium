@@ -470,6 +470,9 @@ pub struct TodayData {
     pub extra_done: Vec<DoneEntry>,
     #[serde(rename = "Skipped")]
     pub skipped: Vec<SkippedEntry>,
+    /// Rated mocks held today, the diary-day entries.
+    #[serde(rename = "Mocks")]
+    pub mocks: Vec<DayMock>,
     #[serde(rename = "Baseline")]
     pub baseline: Vec<Piece>,
     #[serde(rename = "BaselineDone")]
@@ -1670,6 +1673,12 @@ pub fn today_data(app: &App, lang: &str) -> OpResult<TodayData> {
         }
         data.segments_json = serde_json::Value::Object(seg_map).to_string();
     }
+    // Today's rated mocks join the done section, with the
+    // same entries the diary day shows.
+    data.mocks = match day_mocks(app, lang, &today) {
+        Ok(v) => v,
+        Err(e) => return Err(OpError::internal(&e)),
+    };
     Ok(data)
 }
 
@@ -2845,6 +2854,54 @@ impl App {
     }
 }
 
+/// Mocks held on one day, rated ones only: an unplayed draw
+/// is not diary history yet. The diary day and the homepage
+/// done section show these same entries.
+pub fn day_mocks(app: &App, lang: &str, date: &str) -> DbResult<Vec<DayMock>> {
+    let db = app.db.lock().unwrap_or_else(|p| p.into_inner());
+    let mut stmt = db.prepare(
+        "SELECT m.audition_id, m.id, t.short_name, i.name, r.name, o.name,
+			COALESCE(rd.name, ''),
+			COUNT(CASE WHEN mi.confidence > 0 THEN 1 END),
+			COUNT(CASE WHEN mi.note <> 'skipped' THEN 1 END),
+			COUNT(CASE WHEN mi.note = 'skipped' THEN 1 END),
+			COALESCE(SUM(CASE WHEN mi.confidence > 0 THEN mi.confidence END), 0)
+			FROM mocks m
+			JOIN auditions au ON au.id = m.audition_id
+			JOIN theaters t ON t.id = au.theater_id
+			JOIN instruments i ON i.id = au.instrument_id
+			JOIN roles r ON r.id = au.role_id
+			LEFT JOIN roles o ON o.id = au.obligation_role_id
+			LEFT JOIN audition_rounds rd ON rd.id = m.round_id
+			JOIN mock_items mi ON mi.mock_id = m.id
+			WHERE m.date = ?
+			GROUP BY m.id HAVING COUNT(CASE WHEN mi.confidence > 0 THEN 1 END) > 0
+			ORDER BY m.id",
+    )?;
+    let rows = stmt.query_map(params![date], |row| {
+        let rated: i64 = row.get(7)?;
+        let conf: i64 = row.get(10)?;
+        let obligation: Option<String> = row.get(5)?;
+        Ok(DayMock {
+            audition_id: row.get(0)?,
+            mock_id: row.get(1)?,
+            audition_name: crate::db::derived_audition_name(
+                &row.get::<_, String>(2)?,
+                &row.get::<_, String>(3)?,
+                &row.get::<_, String>(4)?,
+                obligation.as_deref(),
+            ),
+            round_name: row.get(6)?,
+            rated,
+            total: row.get(8)?,
+            skipped: row.get(9)?,
+            mean: crate::i18n::decimal(lang, conf as f64 / rated as f64),
+            mean_value: conf as f64 / rated as f64,
+        })
+    })?;
+    rows.collect()
+}
+
 /// Assemble one diary day view data.
 pub fn diary_day_data(app: &App, lang: &str, date: &str) -> OpResult<DayData> {
     if chrono::NaiveDate::parse_from_str(date, "%Y-%m-%d").is_err() {
@@ -2944,59 +3001,9 @@ pub fn diary_day_data(app: &App, lang: &str, date: &str) -> OpResult<DayData> {
     if let Err(e) = app.attach_skipped_cards(&mut data, &skipped_ids) {
         return Err(OpError::internal(&e));
     }
-    // Mocks held that day, rated ones only: an unplayed draw is
-    // not diary history yet.
-    data.mocks = {
-        let db = app.db.lock().unwrap_or_else(|p| p.into_inner());
-        let prepared = db.prepare(
-            "SELECT m.audition_id, m.id, t.short_name, i.name, r.name, o.name,
-			COALESCE(rd.name, ''),
-			COUNT(CASE WHEN mi.confidence > 0 THEN 1 END),
-			COUNT(CASE WHEN mi.note <> 'skipped' THEN 1 END),
-			COUNT(CASE WHEN mi.note = 'skipped' THEN 1 END),
-			COALESCE(SUM(CASE WHEN mi.confidence > 0 THEN mi.confidence END), 0)
-			FROM mocks m
-			JOIN auditions au ON au.id = m.audition_id
-			JOIN theaters t ON t.id = au.theater_id
-			JOIN instruments i ON i.id = au.instrument_id
-			JOIN roles r ON r.id = au.role_id
-			LEFT JOIN roles o ON o.id = au.obligation_role_id
-			LEFT JOIN audition_rounds rd ON rd.id = m.round_id
-			JOIN mock_items mi ON mi.mock_id = m.id
-			WHERE m.date = ?
-			GROUP BY m.id HAVING COUNT(CASE WHEN mi.confidence > 0 THEN 1 END) > 0
-			ORDER BY m.id",
-        );
-        match prepared {
-            Ok(mut stmt) => match stmt
-                .query_map(params![date], |row| {
-                    let rated: i64 = row.get(7)?;
-                    let conf: i64 = row.get(10)?;
-                    let obligation: Option<String> = row.get(5)?;
-                    Ok(DayMock {
-                        audition_id: row.get(0)?,
-                        mock_id: row.get(1)?,
-                        audition_name: crate::db::derived_audition_name(
-                            &row.get::<_, String>(2)?,
-                            &row.get::<_, String>(3)?,
-                            &row.get::<_, String>(4)?,
-                            obligation.as_deref(),
-                        ),
-                        round_name: row.get(6)?,
-                        rated,
-                        total: row.get(8)?,
-                        skipped: row.get(9)?,
-                        mean: crate::i18n::decimal(lang, conf as f64 / rated as f64),
-                        mean_value: conf as f64 / rated as f64,
-                    })
-                })
-                .and_then(|rows| rows.collect::<DbResult<Vec<_>>>())
-            {
-                Ok(v) => v,
-                Err(e) => return Err(OpError::internal(&e)),
-            },
-            Err(e) => return Err(OpError::internal(&e)),
-        }
+    data.mocks = match day_mocks(app, lang, &date) {
+        Ok(v) => v,
+        Err(e) => return Err(OpError::internal(&e)),
     };
     Ok(data)
 }

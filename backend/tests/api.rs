@@ -398,6 +398,11 @@ async fn mock_flow() {
     assert_eq!(status, StatusCode::OK);
     assert_eq!(body["audition"]["id"], audition);
 
+    // An unrated mock is not homepage history yet.
+    let (status, body) = call(&r, req("GET", "/api/today")).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(body["mocks"].as_array().unwrap().is_empty());
+
     let (status, body) = call(
         &r,
         json_req(
@@ -410,6 +415,17 @@ async fn mock_flow() {
     assert_eq!(status, StatusCode::OK);
     assert_eq!(body["done"], true);
     assert_eq!(body["mean"], 4.0);
+
+    // Once rated, today's mock joins the homepage done
+    // section with the diary-day entry.
+    let (status, body) = call(&r, req("GET", "/api/today")).await;
+    assert_eq!(status, StatusCode::OK);
+    let mocks = body["mocks"].as_array().unwrap();
+    assert_eq!(mocks.len(), 1);
+    assert_eq!(mocks[0]["mockId"], mock_id);
+    assert_eq!(mocks[0]["auditionId"], audition);
+    assert_eq!(mocks[0]["rated"], 1);
+    assert_eq!(mocks[0]["mean"], 4.0);
 
     // Rating again is a no-op: the take is final.
     let (status, body) = call(

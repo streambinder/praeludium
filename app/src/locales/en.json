@@ -323,6 +323,10 @@
   "today.log": "Log",
   "today.logged_today": "logged today",
   "today.manual": "Log a session by hand",
+  "today.mock_count": {
+    "one": "%d mock audition",
+    "other": "%d mock auditions"
+  },
   "today.minutes": "Minutes",
   "today.no_budget": "Today you only have commitments: no study time. Have a good day anyway 🎻",
   "today.note_ph": "how did it go?",
