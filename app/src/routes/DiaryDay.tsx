@@ -7,7 +7,7 @@ import {
   getDiaryDayQueryKey,
 } from "@/client/@tanstack/react-query.gen";
 import type { Session } from "@/client/types.gen";
-import { PieceCard } from "@/components/cards";
+import { MockCard, PieceCard } from "@/components/cards";
 import {
   Empty,
   errorMessage,
@@ -18,7 +18,7 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import { fmtDate, fmtNum, t, tn } from "@/lib/i18n";
+import { fmtDate, t, tn } from "@/lib/i18n";
 import { dur } from "./Diary";
 
 function sessionLine(session: Session, segmentLabel?: string): React.ReactNode {
@@ -144,28 +144,7 @@ export default function DiaryDay() {
         <Card className="overflow-hidden">
           <ul className="divide-y">
             {data.mocks.map((mock) => (
-              <li key={mock.mockId}>
-                <Link
-                  to={`/auditions/${mock.auditionId}/mock/${mock.mockId}`}
-                  className="block px-4 py-3 transition hover:bg-secondary/50"
-                >
-                  <div className="space-y-1">
-                    <div className="flex flex-wrap items-start justify-between gap-2">
-                      <strong className="min-w-0 break-words">
-                        {t("mock.title")} · {mock.auditionName}
-                      </strong>
-                      <Badge>{t("mock.mean", fmtNum(mock.mean))}/5</Badge>
-                    </div>
-                    <p className="text-sm text-muted-foreground">
-                      {t("mock.progress", mock.rated, mock.total)}
-                      {mock.skipped > 0
-                        ? ` · ${t("mock.skipped_count", mock.skipped)}`
-                        : ""}
-                      {mock.roundName ? ` · ${mock.roundName}` : ""}
-                    </p>
-                  </div>
-                </Link>
-              </li>
+              <MockCard key={mock.mockId} mock={mock} frame="row" />
             ))}
           </ul>
         </Card>

@@ -628,6 +628,8 @@ pub struct Today {
     pub plan_total: i64,
     pub extra_done: Vec<DoneEntry>,
     pub skipped: Vec<SkippedEntry>,
+    /// Rated mocks held today, as on the diary day.
+    pub mocks: Vec<DayMock>,
     pub baseline: Vec<Piece>,
     pub baseline_done: i64,
     pub baseline_total: i64,
@@ -688,6 +690,7 @@ impl From<&TodayData> for Today {
                 })
                 .collect(),
             skipped: skipped_entries(&d.skipped),
+            mocks: d.mocks.iter().map(DayMock::from).collect(),
             baseline: pieces(&d.baseline),
             baseline_done: d.baseline_done,
             baseline_total: d.baseline_total,
@@ -1019,6 +1022,21 @@ pub struct DayMock {
     pub mean: f64,
 }
 
+impl From<&crate::handlers::DayMock> for DayMock {
+    fn from(m: &crate::handlers::DayMock) -> DayMock {
+        DayMock {
+            audition_id: m.audition_id,
+            mock_id: m.mock_id,
+            audition_name: m.audition_name.clone(),
+            round_name: m.round_name.clone(),
+            rated: m.rated,
+            total: m.total,
+            skipped: m.skipped,
+            mean: m.mean_value,
+        }
+    }
+}
+
 #[derive(Debug, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct DiaryDay {
@@ -1062,20 +1080,7 @@ impl From<&DayData> for DiaryDay {
                 })
                 .collect(),
             skipped: skipped_entries(&d.skipped),
-            mocks: d
-                .mocks
-                .iter()
-                .map(|m| DayMock {
-                    audition_id: m.audition_id,
-                    mock_id: m.mock_id,
-                    audition_name: m.audition_name.clone(),
-                    round_name: m.round_name.clone(),
-                    rated: m.rated,
-                    total: m.total,
-                    skipped: m.skipped,
-                    mean: m.mean_value,
-                })
-                .collect(),
+            mocks: d.mocks.iter().map(DayMock::from).collect(),
         }
     }
 }

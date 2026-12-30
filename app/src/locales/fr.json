@@ -323,6 +323,10 @@
   "today.log": "Enregistrer",
   "today.logged_today": "enregistrés aujourd'hui",
   "today.manual": "Enregistrer une séance à la main",
+  "today.mock_count": {
+    "one": "%d audition simulée",
+    "other": "%d auditions simulées"
+  },
   "today.minutes": "Minutes",
   "today.no_budget": "Aujourd'hui vous n'avez que des engagements : pas de temps d'étude. Bonne journée quand même 🎻",
   "today.note_ph": "comment ça s'est passé ?",

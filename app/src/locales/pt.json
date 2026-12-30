@@ -323,6 +323,10 @@
   "today.log": "Registar",
   "today.logged_today": "registados hoje",
   "today.manual": "Registar uma sessão à mão",
+  "today.mock_count": {
+    "one": "%d audição simulada",
+    "other": "%d audições simuladas"
+  },
   "today.minutes": "Minutos",
   "today.no_budget": "Hoje só tem compromissos: sem tempo de estudo. Tenha um bom dia na mesma 🎻",
   "today.note_ph": "como correu?",
