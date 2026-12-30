@@ -1,8 +1,11 @@
+import { act } from "react";
+import { createRoot } from "react-dom/client";
 import { renderToString } from "react-dom/server";
 import { MemoryRouter } from "react-router";
 import { describe, expect, it } from "vitest";
 
 import type { Audition, Piece } from "@/client/types.gen";
+import { TooltipProvider } from "@/components/ui/tooltip";
 import { fmtDate, setLang, t, tn } from "@/lib/i18n";
 import {
   AuditionCard,
@@ -11,9 +14,14 @@ import {
   auditionTitle,
   BADGE_PALETTE,
   PieceCard,
+  PrepPin,
 } from "./cards";
 
 setLang("en");
+
+(
+  globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
+).IS_REACT_ACT_ENVIRONMENT = true;
 
 function audition(partial: Partial<Audition> = {}): Audition {
   return {
@@ -57,7 +65,11 @@ function piece(partial: Partial<Piece> = {}): Piece {
 }
 
 function render(node: React.ReactNode): string {
-  return renderToString(<MemoryRouter>{node}</MemoryRouter>);
+  return renderToString(
+    <TooltipProvider delayDuration={0}>
+      <MemoryRouter>{node}</MemoryRouter>
+    </TooltipProvider>,
+  );
 }
 
 describe("PieceCard", () => {
@@ -364,5 +376,55 @@ describe("auditionTitle and link excerpt", () => {
     expect(html).toContain("bb. 9-20");
     expect(html).toContain("link note");
     expect(html).not.toContain("other bars");
+  });
+});
+
+describe("PrepPin tooltip", () => {
+  it("portals above a scroll strip on touch tap, second tap closes", async () => {
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    await act(async () => {
+      root.render(
+        <TooltipProvider delayDuration={0}>
+          {/* The study strip: its overflow-x clips any
+              tooltip rendered inside it. */}
+          <div className="overflow-x-auto">
+            <PrepPin prep={0.79} level={3} />
+          </div>
+        </TooltipProvider>,
+      );
+    });
+    const pin = container.querySelector("button");
+    if (!pin) throw new Error("pin button missing");
+    // No native title: it would double the tooltip.
+    expect(pin.getAttribute("title")).toBeNull();
+    expect(document.querySelector('[role="tooltip"]')).toBeNull();
+
+    async function tap() {
+      await act(async () => {
+        const down = new window.MouseEvent("pointerdown", {
+          bubbles: true,
+        });
+        Object.defineProperty(down, "pointerType", { value: "touch" });
+        pin?.dispatchEvent(down);
+        pin?.dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
+        await new Promise((resolve) => requestAnimationFrame(resolve));
+      });
+    }
+
+    await tap();
+    const tooltip = document.querySelector('[role="tooltip"]');
+    expect(tooltip?.textContent).toBe(t("prep.label", 79));
+    // Portaled to the document root: outside the strip
+    // that clipped the old absolute tooltip.
+    expect(container.contains(tooltip)).toBe(false);
+    expect(document.body.contains(tooltip)).toBe(true);
+
+    await tap();
+    expect(document.querySelector('[role="tooltip"]')).toBeNull();
+
+    await act(async () => root.unmount());
+    container.remove();
   });
 });

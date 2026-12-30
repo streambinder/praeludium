@@ -5,6 +5,11 @@ import { Link } from "react-router";
 import type { Audition, Piece } from "@/client/types.gen";
 import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
 import { fmtDate, type MessageKey, t, tn } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 
@@ -95,7 +100,14 @@ export function kindLabel(kind: string): string {
   return text === key ? kind : text;
 }
 
-/** Preparation dot with percentage tooltip (hover, focus, tap). */
+/**
+ * Preparation dot with percentage tooltip (hover, focus,
+ * tap). The tooltip is the Radix one: its content
+ * portals to the document root, so it paints above
+ * every surface and no scroll strip, card or chip can
+ * clip it. The native title stays off the button: it
+ * would double the tooltip.
+ */
 export function PrepPin({
   prep,
   level,
@@ -112,6 +124,14 @@ export function PrepPin({
   inert?: boolean;
 }) {
   const label = t("prep.label", prepPct(prep));
+  // Radix opens on hover and keyboard focus, and a
+  // click closes: a touch tap would never show the
+  // percent. The pin keeps the tap: a touch pointer
+  // down on a closed pin reopens it after the click
+  // close lands; a second tap, or a tap elsewhere
+  // blurring the button, closes it again.
+  const [open, setOpen] = React.useState(false);
+  const touchTap = React.useRef(false);
   if (inert) {
     return (
       <span
@@ -128,35 +148,40 @@ export function PrepPin({
     );
   }
   return (
-    <button
-      type="button"
-      title={label}
-      aria-label={label}
-      className={cn(
-        "group relative inline-flex shrink-0 cursor-pointer items-center rounded-full p-0.5",
-        "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-        className,
-      )}
-    >
-      <span
-        aria-hidden="true"
-        className="block h-2.5 w-2.5 rounded-full shadow-[inset_0_0_0_1px_rgb(33_28_21/22%)]"
-        style={{ backgroundColor: prepColor(level) }}
-      />
-      <span
-        aria-hidden="true"
-        className={cn(
-          "pointer-events-none absolute bottom-full z-40 mb-1.5 rounded-full",
-          align === "left" ? "left-0" : "right-0",
-          "bg-foreground px-2 py-1 text-[11px] leading-none font-semibold whitespace-nowrap text-background shadow",
-          "translate-y-0.5 opacity-0 transition group-hover:translate-y-0 group-hover:opacity-100",
-          "group-focus-visible:translate-y-0 group-focus-visible:opacity-100",
-          "group-focus:translate-y-0 group-focus:opacity-100",
-        )}
+    <Tooltip open={open} onOpenChange={setOpen}>
+      <TooltipTrigger asChild>
+        <button
+          type="button"
+          aria-label={label}
+          onPointerDown={(event) => {
+            touchTap.current = event.pointerType !== "mouse" && !open;
+          }}
+          onClick={() => {
+            if (touchTap.current) {
+              requestAnimationFrame(() => setOpen(true));
+            }
+          }}
+          className={cn(
+            "inline-flex shrink-0 cursor-pointer items-center rounded-full p-0.5",
+            "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+            className,
+          )}
+        >
+          <span
+            aria-hidden="true"
+            className="block h-2.5 w-2.5 rounded-full shadow-[inset_0_0_0_1px_rgb(33_28_21/22%)]"
+            style={{ backgroundColor: prepColor(level) }}
+          />
+        </button>
+      </TooltipTrigger>
+      <TooltipContent
+        side="top"
+        align={align === "left" ? "start" : "end"}
+        collisionPadding={8}
       >
         {label}
-      </span>
-    </button>
+      </TooltipContent>
+    </Tooltip>
   );
 }
 

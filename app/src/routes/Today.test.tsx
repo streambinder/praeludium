@@ -11,6 +11,7 @@ import type {
   PlanItem,
   Today as TodayData,
 } from "@/client/types.gen";
+import { TooltipProvider } from "@/components/ui/tooltip";
 import { setLang } from "@/lib/i18n";
 import Today from "./Today";
 
@@ -167,9 +168,11 @@ async function render() {
   await act(async () => {
     root.render(
       <QueryClientProvider client={client}>
-        <MemoryRouter>
-          <Today />
-        </MemoryRouter>
+        <TooltipProvider delayDuration={0}>
+          <MemoryRouter>
+            <Today />
+          </MemoryRouter>
+        </TooltipProvider>
       </QueryClientProvider>,
     );
   });

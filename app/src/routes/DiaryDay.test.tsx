@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getDiaryDayQueryKey } from "@/client/@tanstack/react-query.gen";
 import { client } from "@/client/client.gen";
 import type { DiaryDay as DiaryDayData, Piece } from "@/client/types.gen";
+import { TooltipProvider } from "@/components/ui/tooltip";
 import { setLang } from "@/lib/i18n";
 import DiaryDay from "./DiaryDay";
 
@@ -147,11 +148,13 @@ async function renderDay(day: DiaryDayData) {
   await act(async () => {
     root?.render(
       <QueryClientProvider client={queryClient}>
-        <MemoryRouter initialEntries={[`/diary/day/${DATE}`]}>
-          <Routes>
-            <Route path="/diary/day/:date" element={<DiaryDay />} />
-          </Routes>
-        </MemoryRouter>
+        <TooltipProvider delayDuration={0}>
+          <MemoryRouter initialEntries={[`/diary/day/${DATE}`]}>
+            <Routes>
+              <Route path="/diary/day/:date" element={<DiaryDay />} />
+            </Routes>
+          </MemoryRouter>
+        </TooltipProvider>
       </QueryClientProvider>,
     );
   });

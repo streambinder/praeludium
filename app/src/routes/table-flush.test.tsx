@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { client } from "@/client/client.gen";
 
+import { TooltipProvider } from "@/components/ui/tooltip";
 import Diary from "./Diary";
 import Pieces from "./Pieces";
 
@@ -100,12 +101,14 @@ async function renderAt(path: string, element: React.ReactNode) {
   await act(async () => {
     root?.render(
       <QueryClientProvider client={client}>
-        <MemoryRouter initialEntries={[path]}>
-          <NavCapture />
-          <Routes>
-            <Route path="*" element={element} />
-          </Routes>
-        </MemoryRouter>
+        <TooltipProvider delayDuration={0}>
+          <MemoryRouter initialEntries={[path]}>
+            <NavCapture />
+            <Routes>
+              <Route path="*" element={element} />
+            </Routes>
+          </MemoryRouter>
+        </TooltipProvider>
       </QueryClientProvider>,
     );
   });
