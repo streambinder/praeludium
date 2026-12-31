@@ -339,5 +339,20 @@
   "today.suggested": "%s suggérées",
   "today.to_declare": "À déclarer",
   "today.why": "Pourquoi aujourd'hui ? score %s",
-  "today.x_of_y": "%d sur %d"
+  "today.x_of_y": "%d sur %d",
+  "auth.generic_message": "Si l'adresse peut recevoir du courrier, un e-mail est en route.",
+  "auth.password_changed": "Mot de passe modifié.",
+  "err.invalid_credentials": "e-mail ou mot de passe invalide",
+  "err.invalid_email": "adresse e-mail invalide",
+  "err.invalid_event": "événement invalide",
+  "err.invalid_instruments": "sélectionne au moins un instrument",
+  "err.invalid_link": "lien invalide ou expiré",
+  "err.invalid_signature": "signature invalide",
+  "err.mail_not_configured": "courrier non configuré",
+  "err.mail_unavailable": "courrier non disponible",
+  "err.origin_forbidden": "échec du contrôle d'origine",
+  "err.profile_incomplete": "profil incomplet",
+  "err.registrations_disabled": "inscriptions désactivées",
+  "err.unauthorized": "authentification requise",
+  "err.weak_password": "le mot de passe ne respecte pas la politique"
 }

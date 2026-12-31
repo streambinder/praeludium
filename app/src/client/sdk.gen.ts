@@ -2,7 +2,7 @@
 
 import { type Client, type ClientMeta, formDataBodySerializer, type Options as Options2, type RequestResult, type TDataShape } from './client';
 import { client } from './client.gen';
-import type { DeleteAvailabilityHandlerData, DeleteAvailabilityHandlerErrors, DeleteAvailabilityHandlerResponses, DeleteMockHandlerData, DeleteMockHandlerErrors, DeleteMockHandlerResponses, DeleteRecordingHandlerData, DeleteRecordingHandlerErrors, DeleteRecordingHandlerResponses, DeleteRecordingShareData, DeleteRecordingShareErrors, DeleteRecordingShareResponses, DeleteSessionHandlerData, DeleteSessionHandlerErrors, DeleteSessionHandlerResponses, GetAuditionData, GetAuditionErrors, GetAuditionResponses, GetAuditionsData, GetAuditionsErrors, GetAuditionsResponses, GetDiaryData, GetDiaryDayData, GetDiaryDayErrors, GetDiaryDayResponses, GetDiaryErrors, GetDiaryResponses, GetMockData, GetMockErrors, GetMockResponses, GetMockSetupData, GetMockSetupErrors, GetMockSetupResponses, GetPieceData, GetPieceErrors, GetPieceResponses, GetPiecesData, GetPiecesErrors, GetPiecesResponses, GetReadinessData, GetReadinessErrors, GetReadinessResponses, GetRecordingAudioData, GetRecordingAudioErrors, GetRecordingAudioResponses, GetSettingsData, GetSettingsErrors, GetSettingsResponses, GetTodayData, GetTodayErrors, GetTodayResponses, PostAvailabilityData, PostAvailabilityErrors, PostAvailabilityResponses, PostMockData, PostMockErrors, PostMockRateData, PostMockRateErrors, PostMockRateResponses, PostMockResponses, PostMockSkipData, PostMockSkipErrors, PostMockSkipResponses, PostRecordingData, PostRecordingErrors, PostRecordingResponses, PostRecordingShareData, PostRecordingShareErrors, PostRecordingShareResponses, PostSessionData, PostSessionErrors, PostSessionResponses, PostSessionSkipData, PostSessionSkipErrors, PostSessionSkipResponses, PutAuditionsOrderData, PutAuditionsOrderErrors, PutAuditionsOrderResponses, PutBaselineData, PutBaselineErrors, PutBaselineResponses, PutEnrollmentData, PutEnrollmentErrors, PutEnrollmentResponses, PutLanguageData, PutLanguageErrors, PutLanguageResponses, PutSettingsData, PutSettingsErrors, PutSettingsResponses } from './types.gen';
+import type { DeleteAvailabilityHandlerData, DeleteAvailabilityHandlerErrors, DeleteAvailabilityHandlerResponses, DeleteMockHandlerData, DeleteMockHandlerErrors, DeleteMockHandlerResponses, DeleteRecordingHandlerData, DeleteRecordingHandlerErrors, DeleteRecordingHandlerResponses, DeleteRecordingShareData, DeleteRecordingShareErrors, DeleteRecordingShareResponses, DeleteSessionHandlerData, DeleteSessionHandlerErrors, DeleteSessionHandlerResponses, GetAuditionData, GetAuditionErrors, GetAuditionResponses, GetAuditionsData, GetAuditionsErrors, GetAuditionsResponses, GetConfigData, GetConfigResponses, GetDiaryData, GetDiaryDayData, GetDiaryDayErrors, GetDiaryDayResponses, GetDiaryErrors, GetDiaryResponses, GetInstrumentsData, GetInstrumentsErrors, GetInstrumentsResponses, GetMeData, GetMeErrors, GetMeResponses, GetMockData, GetMockErrors, GetMockResponses, GetMockSetupData, GetMockSetupErrors, GetMockSetupResponses, GetPieceData, GetPieceErrors, GetPieceResponses, GetPiecesData, GetPiecesErrors, GetPiecesResponses, GetReadinessData, GetReadinessErrors, GetReadinessResponses, GetRecordingAudioData, GetRecordingAudioErrors, GetRecordingAudioResponses, GetSettingsData, GetSettingsErrors, GetSettingsResponses, GetTodayData, GetTodayErrors, GetTodayResponses, PostAvailabilityData, PostAvailabilityErrors, PostAvailabilityResponses, PostEmailWebhookData, PostEmailWebhookErrors, PostEmailWebhookResponses, PostLoginData, PostLoginErrors, PostLoginResponses, PostLogoutData, PostLogoutResponses, PostMockData, PostMockErrors, PostMockRateData, PostMockRateErrors, PostMockRateResponses, PostMockResponses, PostMockSkipData, PostMockSkipErrors, PostMockSkipResponses, PostPasswordChangeData, PostPasswordChangeErrors, PostPasswordChangeResponses, PostPasswordResetConfirmData, PostPasswordResetConfirmErrors, PostPasswordResetConfirmResponses, PostPasswordResetData, PostPasswordResetErrors, PostPasswordResetResponses, PostRecordingData, PostRecordingErrors, PostRecordingResponses, PostRecordingShareData, PostRecordingShareErrors, PostRecordingShareResponses, PostRegisterData, PostRegisterErrors, PostRegisterResponses, PostResendData, PostResendErrors, PostResendResponses, PostSessionData, PostSessionErrors, PostSessionResponses, PostSessionSkipData, PostSessionSkipErrors, PostSessionSkipResponses, PostVerifyData, PostVerifyErrors, PostVerifyResponses, PutAuditionsOrderData, PutAuditionsOrderErrors, PutAuditionsOrderResponses, PutBaselineData, PutBaselineErrors, PutBaselineResponses, PutEnrollmentData, PutEnrollmentErrors, PutEnrollmentResponses, PutLanguageData, PutLanguageErrors, PutLanguageResponses, PutProfileInstrumentsData, PutProfileInstrumentsErrors, PutProfileInstrumentsResponses, PutSettingsData, PutSettingsErrors, PutSettingsResponses } from './types.gen';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
     /**
@@ -20,6 +20,9 @@ export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends 
 
 /**
  * Auditions list, upcoming in priority order, past apart.
+ * The default filters by the user instruments, enrolled
+ * auditions always included; `?all=true` shows every
+ * instrument.
  */
 export const getAuditions = <ThrowOnError extends boolean = false>(options?: Options<GetAuditionsData, ThrowOnError>): RequestResult<GetAuditionsResponses, GetAuditionsErrors, ThrowOnError> => (options?.client ?? client).get<GetAuditionsResponses, GetAuditionsErrors, ThrowOnError>({ url: '/api/auditions', ...options });
 
@@ -75,6 +78,150 @@ export const postMock = <ThrowOnError extends boolean = false>(options: Options<
 export const getReadiness = <ThrowOnError extends boolean = false>(options: Options<GetReadinessData, ThrowOnError>): RequestResult<GetReadinessResponses, GetReadinessErrors, ThrowOnError> => (options.client ?? client).get<GetReadinessResponses, GetReadinessErrors, ThrowOnError>({ url: '/api/auditions/{id}/readiness', ...options });
 
 /**
+ * Public authentication configuration: exactly two
+ * booleans.
+ */
+export const getConfig = <ThrowOnError extends boolean = false>(options?: Options<GetConfigData, ThrowOnError>): RequestResult<GetConfigResponses, unknown, ThrowOnError> => (options?.client ?? client).get<GetConfigResponses, unknown, ThrowOnError>({ url: '/api/auth/config', ...options });
+
+/**
+ * The optional Resend webhook, outside the mail gate: a
+ * complaint and a permanent bounce suppress the address;
+ * transient bounces do nothing; an unknown well-formed
+ * event is a no-op. Without a webhook secret the route
+ * is closed and answers a generic 404.
+ */
+export const postEmailWebhook = <ThrowOnError extends boolean = false>(options: Options<PostEmailWebhookData, ThrowOnError>): RequestResult<PostEmailWebhookResponses, PostEmailWebhookErrors, ThrowOnError> => (options.client ?? client).post<PostEmailWebhookResponses, PostEmailWebhookErrors, ThrowOnError>({
+    url: '/api/auth/email/webhook',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Log in with email and password. Every failure answers
+ * the same generic 401 after exactly one comparison.
+ */
+export const postLogin = <ThrowOnError extends boolean = false>(options: Options<PostLoginData, ThrowOnError>): RequestResult<PostLoginResponses, PostLoginErrors, ThrowOnError> => (options.client ?? client).post<PostLoginResponses, PostLoginErrors, ThrowOnError>({
+    url: '/api/auth/login',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Log out: delete the session row and expire the
+ * cookie. The answer is 204 with or without a session.
+ */
+export const postLogout = <ThrowOnError extends boolean = false>(options?: Options<PostLogoutData, ThrowOnError>): RequestResult<PostLogoutResponses, unknown, ThrowOnError> => (options?.client ?? client).post<PostLogoutResponses, unknown, ThrowOnError>({ url: '/api/auth/logout', ...options });
+
+/**
+ * The session state of the current user.
+ */
+export const getMe = <ThrowOnError extends boolean = false>(options?: Options<GetMeData, ThrowOnError>): RequestResult<GetMeResponses, GetMeErrors, ThrowOnError> => (options?.client ?? client).get<GetMeResponses, GetMeErrors, ThrowOnError>({ url: '/api/auth/me', ...options });
+
+/**
+ * Change the password with the current password. Every
+ * other session revokes; the current one stays. The
+ * route works with an incomplete profile.
+ */
+export const postPasswordChange = <ThrowOnError extends boolean = false>(options: Options<PostPasswordChangeData, ThrowOnError>): RequestResult<PostPasswordChangeResponses, PostPasswordChangeErrors, ThrowOnError> => (options.client ?? client).post<PostPasswordChangeResponses, PostPasswordChangeErrors, ThrowOnError>({
+    url: '/api/auth/password',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Request a password reset email. The answer is generic
+ * for every address, a malformed one included; mail goes
+ * only to a verified account.
+ */
+export const postPasswordReset = <ThrowOnError extends boolean = false>(options: Options<PostPasswordResetData, ThrowOnError>): RequestResult<PostPasswordResetResponses, PostPasswordResetErrors, ThrowOnError> => (options.client ?? client).post<PostPasswordResetResponses, PostPasswordResetErrors, ThrowOnError>({
+    url: '/api/auth/password/reset',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Confirm a password reset. The new password validates
+ * before the token consumes, so a weak password answers
+ * 400 and the token stays live. Consumption revokes
+ * every session; no automatic login follows.
+ */
+export const postPasswordResetConfirm = <ThrowOnError extends boolean = false>(options: Options<PostPasswordResetConfirmData, ThrowOnError>): RequestResult<PostPasswordResetConfirmResponses, PostPasswordResetConfirmErrors, ThrowOnError> => (options.client ?? client).post<PostPasswordResetConfirmResponses, PostPasswordResetConfirmErrors, ThrowOnError>({
+    url: '/api/auth/password/reset/confirm',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Save the instrument selection. At least one instrument
+ * is required; unknown ids answer 400; duplicates
+ * collapse.
+ */
+export const putProfileInstruments = <ThrowOnError extends boolean = false>(options: Options<PutProfileInstrumentsData, ThrowOnError>): RequestResult<PutProfileInstrumentsResponses, PutProfileInstrumentsErrors, ThrowOnError> => (options.client ?? client).put<PutProfileInstrumentsResponses, PutProfileInstrumentsErrors, ThrowOnError>({
+    url: '/api/auth/profile/instruments',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Register a pending account and send the confirmation
+ * email. The answer is generic for every address class.
+ */
+export const postRegister = <ThrowOnError extends boolean = false>(options: Options<PostRegisterData, ThrowOnError>): RequestResult<PostRegisterResponses, PostRegisterErrors, ThrowOnError> => (options.client ?? client).post<PostRegisterResponses, PostRegisterErrors, ThrowOnError>({
+    url: '/api/auth/register',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Request a new confirmation link. Mail goes only to a
+ * live pending registration; every other case answers
+ * the same generic success.
+ */
+export const postResend = <ThrowOnError extends boolean = false>(options: Options<PostResendData, ThrowOnError>): RequestResult<PostResendResponses, PostResendErrors, ThrowOnError> => (options.client ?? client).post<PostResendResponses, PostResendErrors, ThrowOnError>({
+    url: '/api/auth/resend',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Consume a confirmation token. The route is not
+ * mail-gated: a pending confirmation works with
+ * registrations closed and with mail unconfigured.
+ */
+export const postVerify = <ThrowOnError extends boolean = false>(options: Options<PostVerifyData, ThrowOnError>): RequestResult<PostVerifyResponses, PostVerifyErrors, ThrowOnError> => (options.client ?? client).post<PostVerifyResponses, PostVerifyErrors, ThrowOnError>({
+    url: '/api/auth/verify',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
  * Add one free availability window.
  */
 export const postAvailability = <ThrowOnError extends boolean = false>(options: Options<PostAvailabilityData, ThrowOnError>): RequestResult<PostAvailabilityResponses, PostAvailabilityErrors, ThrowOnError> => (options.client ?? client).post<PostAvailabilityResponses, PostAvailabilityErrors, ThrowOnError>({
@@ -100,6 +247,12 @@ export const getDiary = <ThrowOnError extends boolean = false>(options?: Options
  * One diary day: entries, skips, mocks.
  */
 export const getDiaryDay = <ThrowOnError extends boolean = false>(options: Options<GetDiaryDayData, ThrowOnError>): RequestResult<GetDiaryDayResponses, GetDiaryDayErrors, ThrowOnError> => (options.client ?? client).get<GetDiaryDayResponses, GetDiaryDayErrors, ThrowOnError>({ url: '/api/diary/day/{date}', ...options });
+
+/**
+ * The seeded instrument list, for the setup page. A
+ * session is required; an incomplete profile is fine.
+ */
+export const getInstruments = <ThrowOnError extends boolean = false>(options?: Options<GetInstrumentsData, ThrowOnError>): RequestResult<GetInstrumentsResponses, GetInstrumentsErrors, ThrowOnError> => (options?.client ?? client).get<GetInstrumentsResponses, GetInstrumentsErrors, ThrowOnError>({ url: '/api/instruments', ...options });
 
 /**
  * Delete one mock. Its recordings stay, unlinked.

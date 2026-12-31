@@ -76,6 +76,11 @@ export type AuditionsPage = {
     upcoming: Array<AuditionRow>;
 };
 
+export type AuthConfig = {
+    email_auth_enabled: boolean;
+    registrations_enabled: boolean;
+};
+
 export type Availability = {
     date: string;
     endMin: number;
@@ -211,6 +216,10 @@ export type DoneEntry = {
     piece: Piece;
 };
 
+export type EmailInput = {
+    email: string;
+};
+
 export type EnrollmentInput = {
     enrolled: boolean;
 };
@@ -229,6 +238,14 @@ export type ErrorBody = {
     message: string;
     messageArgs: Array<string>;
     messageKey: string;
+};
+
+/**
+ * One selected instrument of a user.
+ */
+export type InstrumentRef = {
+    id: number;
+    name: string;
 };
 
 export type ItemRecordings = {
@@ -252,6 +269,22 @@ export type LanguageResult = {
      * The stored choice: a language code or auto.
      */
     languageChoice: string;
+};
+
+export type LoginInput = {
+    email: string;
+    password: string;
+};
+
+export type Me = {
+    email: string;
+    email_verified: boolean;
+    instruments: Array<InstrumentRef>;
+    profile_complete: boolean;
+};
+
+export type Message = {
+    message: string;
 };
 
 export type Mock = {
@@ -338,6 +371,11 @@ export type OrderInput = {
      * missing ones keep their place at the end.
      */
     order: Array<number>;
+};
+
+export type PasswordChangeInput = {
+    current_password: string;
+    new_password: string;
 };
 
 export type Piece = {
@@ -455,6 +493,10 @@ export type PrepTile = {
     y: number;
 };
 
+export type ProfileInstrumentsInput = {
+    instrument_ids: Array<number>;
+};
+
 export type Readiness = {
     audition: Audition;
     confWeeks: Array<ConfWeek>;
@@ -496,6 +538,17 @@ export type Recording = {
     shareToken: string;
     sizeBytes: number;
     takenOn: string;
+};
+
+export type RegisterInput = {
+    email: string;
+    language?: string | null;
+    password: string;
+};
+
+export type ResetConfirmInput = {
+    password: string;
+    token: string;
 };
 
 export type Round = {
@@ -658,6 +711,10 @@ export type Today = {
     skipped: Array<SkippedEntry>;
 };
 
+export type TokenInput = {
+    token: string;
+};
+
 /**
  * The multipart fields of one recording upload.
  */
@@ -666,6 +723,13 @@ export type UploadForm = {
     duration_sec?: string | null;
     mock_item_id?: string | null;
     taken_on?: string | null;
+};
+
+export type VerifyResult = {
+    /**
+     * `verified` or `already_registered`.
+     */
+    status: string;
 };
 
 export type WeakRow = {
@@ -691,7 +755,9 @@ export type WeekPoint = {
 export type GetAuditionsData = {
     body?: never;
     path?: never;
-    query?: never;
+    query?: {
+        all?: boolean;
+    };
     url: '/api/auditions';
 };
 
@@ -839,6 +905,232 @@ export type GetReadinessResponses = {
 
 export type GetReadinessResponse = GetReadinessResponses[keyof GetReadinessResponses];
 
+export type GetConfigData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/auth/config';
+};
+
+export type GetConfigResponses = {
+    200: AuthConfig;
+};
+
+export type GetConfigResponse = GetConfigResponses[keyof GetConfigResponses];
+
+export type PostEmailWebhookData = {
+    body: string;
+    path?: never;
+    query?: never;
+    url: '/api/auth/email/webhook';
+};
+
+export type PostEmailWebhookErrors = {
+    400: ErrorBody;
+    401: ErrorBody;
+    404: ErrorBody;
+};
+
+export type PostEmailWebhookError = PostEmailWebhookErrors[keyof PostEmailWebhookErrors];
+
+export type PostEmailWebhookResponses = {
+    200: Message;
+};
+
+export type PostEmailWebhookResponse = PostEmailWebhookResponses[keyof PostEmailWebhookResponses];
+
+export type PostLoginData = {
+    body: LoginInput;
+    path?: never;
+    query?: never;
+    url: '/api/auth/login';
+};
+
+export type PostLoginErrors = {
+    401: ErrorBody;
+};
+
+export type PostLoginError = PostLoginErrors[keyof PostLoginErrors];
+
+export type PostLoginResponses = {
+    200: Me;
+};
+
+export type PostLoginResponse = PostLoginResponses[keyof PostLoginResponses];
+
+export type PostLogoutData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/auth/logout';
+};
+
+export type PostLogoutResponses = {
+    204: void;
+};
+
+export type PostLogoutResponse = PostLogoutResponses[keyof PostLogoutResponses];
+
+export type GetMeData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/auth/me';
+};
+
+export type GetMeErrors = {
+    401: ErrorBody;
+};
+
+export type GetMeError = GetMeErrors[keyof GetMeErrors];
+
+export type GetMeResponses = {
+    200: Me;
+};
+
+export type GetMeResponse = GetMeResponses[keyof GetMeResponses];
+
+export type PostPasswordChangeData = {
+    body: PasswordChangeInput;
+    path?: never;
+    query?: never;
+    url: '/api/auth/password';
+};
+
+export type PostPasswordChangeErrors = {
+    400: ErrorBody;
+    401: ErrorBody;
+};
+
+export type PostPasswordChangeError = PostPasswordChangeErrors[keyof PostPasswordChangeErrors];
+
+export type PostPasswordChangeResponses = {
+    200: Message;
+};
+
+export type PostPasswordChangeResponse = PostPasswordChangeResponses[keyof PostPasswordChangeResponses];
+
+export type PostPasswordResetData = {
+    body: EmailInput;
+    path?: never;
+    query?: never;
+    url: '/api/auth/password/reset';
+};
+
+export type PostPasswordResetErrors = {
+    404: ErrorBody;
+    500: ErrorBody;
+};
+
+export type PostPasswordResetError = PostPasswordResetErrors[keyof PostPasswordResetErrors];
+
+export type PostPasswordResetResponses = {
+    200: Message;
+};
+
+export type PostPasswordResetResponse = PostPasswordResetResponses[keyof PostPasswordResetResponses];
+
+export type PostPasswordResetConfirmData = {
+    body: ResetConfirmInput;
+    path?: never;
+    query?: never;
+    url: '/api/auth/password/reset/confirm';
+};
+
+export type PostPasswordResetConfirmErrors = {
+    400: ErrorBody;
+};
+
+export type PostPasswordResetConfirmError = PostPasswordResetConfirmErrors[keyof PostPasswordResetConfirmErrors];
+
+export type PostPasswordResetConfirmResponses = {
+    200: Message;
+};
+
+export type PostPasswordResetConfirmResponse = PostPasswordResetConfirmResponses[keyof PostPasswordResetConfirmResponses];
+
+export type PutProfileInstrumentsData = {
+    body: ProfileInstrumentsInput;
+    path?: never;
+    query?: never;
+    url: '/api/auth/profile/instruments';
+};
+
+export type PutProfileInstrumentsErrors = {
+    400: ErrorBody;
+    401: ErrorBody;
+};
+
+export type PutProfileInstrumentsError = PutProfileInstrumentsErrors[keyof PutProfileInstrumentsErrors];
+
+export type PutProfileInstrumentsResponses = {
+    200: Me;
+};
+
+export type PutProfileInstrumentsResponse = PutProfileInstrumentsResponses[keyof PutProfileInstrumentsResponses];
+
+export type PostRegisterData = {
+    body: RegisterInput;
+    path?: never;
+    query?: never;
+    url: '/api/auth/register';
+};
+
+export type PostRegisterErrors = {
+    400: ErrorBody;
+    403: ErrorBody;
+    404: ErrorBody;
+    500: ErrorBody;
+};
+
+export type PostRegisterError = PostRegisterErrors[keyof PostRegisterErrors];
+
+export type PostRegisterResponses = {
+    200: Message;
+};
+
+export type PostRegisterResponse = PostRegisterResponses[keyof PostRegisterResponses];
+
+export type PostResendData = {
+    body: EmailInput;
+    path?: never;
+    query?: never;
+    url: '/api/auth/resend';
+};
+
+export type PostResendErrors = {
+    400: ErrorBody;
+    404: ErrorBody;
+    500: ErrorBody;
+};
+
+export type PostResendError = PostResendErrors[keyof PostResendErrors];
+
+export type PostResendResponses = {
+    200: Message;
+};
+
+export type PostResendResponse = PostResendResponses[keyof PostResendResponses];
+
+export type PostVerifyData = {
+    body: TokenInput;
+    path?: never;
+    query?: never;
+    url: '/api/auth/verify';
+};
+
+export type PostVerifyErrors = {
+    400: ErrorBody;
+};
+
+export type PostVerifyError = PostVerifyErrors[keyof PostVerifyErrors];
+
+export type PostVerifyResponses = {
+    200: VerifyResult;
+};
+
+export type PostVerifyResponse = PostVerifyResponses[keyof PostVerifyResponses];
+
 export type PostAvailabilityData = {
     body: AvailabilityInput;
     path?: never;
@@ -924,6 +1216,25 @@ export type GetDiaryDayResponses = {
 };
 
 export type GetDiaryDayResponse = GetDiaryDayResponses[keyof GetDiaryDayResponses];
+
+export type GetInstrumentsData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/instruments';
+};
+
+export type GetInstrumentsErrors = {
+    401: ErrorBody;
+};
+
+export type GetInstrumentsError = GetInstrumentsErrors[keyof GetInstrumentsErrors];
+
+export type GetInstrumentsResponses = {
+    200: Array<InstrumentRef>;
+};
+
+export type GetInstrumentsResponse = GetInstrumentsResponses[keyof GetInstrumentsResponses];
 
 export type DeleteMockHandlerData = {
     body?: never;

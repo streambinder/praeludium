@@ -12,6 +12,10 @@ use serde::Serialize;
 pub struct Recording {
     #[serde(rename = "ID")]
     pub id: i64,
+    /// The owner. Internal: the wire shape carries no
+    /// user reference.
+    #[serde(skip)]
+    pub user_id: i64,
     #[serde(rename = "PieceID")]
     pub piece_id: i64,
     #[serde(rename = "MockItemID", serialize_with = "crate::db::ser_null_i64")]
@@ -96,7 +100,7 @@ pub fn human_bytes(lang: &str, n: i64) -> String {
     }
 }
 
-const REC_COLS: &str = "id, piece_id, mock_item_id, taken_on, filename, duration_sec, size_bytes, COALESCE(share_token, ''), created_at";
+const REC_COLS: &str = "id, piece_id, mock_item_id, taken_on, filename, duration_sec, size_bytes, COALESCE(share_token, ''), created_at, user_id";
 
 fn scan_recording(row: &rusqlite::Row) -> Result<Recording> {
     Ok(Recording {
@@ -109,6 +113,7 @@ fn scan_recording(row: &rusqlite::Row) -> Result<Recording> {
         size_bytes: row.get(6)?,
         share_token: row.get(7)?,
         created_at: row.get(8)?,
+        user_id: row.get(9)?,
     })
 }
 
@@ -119,22 +124,22 @@ impl App {
         Ok(dir)
     }
 
-    pub fn piece_recordings(&self, piece_id: i64) -> Result<Vec<Recording>> {
+    pub fn piece_recordings(&self, user_id: i64, piece_id: i64) -> Result<Vec<Recording>> {
         let db = self.db.lock().unwrap_or_else(|p| p.into_inner());
         let mut stmt = db.prepare(&format!(
-            "SELECT {REC_COLS} FROM recordings WHERE piece_id=? ORDER BY taken_on DESC, id DESC"
+            "SELECT {REC_COLS} FROM recordings WHERE user_id=? AND piece_id=? ORDER BY taken_on DESC, id DESC"
         ))?;
         let rows = stmt
-            .query_map(params![piece_id], scan_recording)?
+            .query_map(params![user_id, piece_id], scan_recording)?
             .collect::<Result<Vec<_>>>()?;
         Ok(rows)
     }
 
-    pub fn recording_by_id(&self, id: i64) -> Result<Recording> {
+    pub fn recording_by_id(&self, user_id: i64, id: i64) -> Result<Recording> {
         let db = self.db.lock().unwrap_or_else(|p| p.into_inner());
         db.query_row(
-            &format!("SELECT {REC_COLS} FROM recordings WHERE id=?"),
-            params![id],
+            &format!("SELECT {REC_COLS} FROM recordings WHERE id=? AND user_id=?"),
+            params![id, user_id],
             scan_recording,
         )
     }
@@ -150,23 +155,23 @@ impl App {
 
     /// The recordings taken during one mock, grouped-ready (flat
     /// list ordered by id).
-    pub fn mock_recordings(&self, mock_id: i64) -> Result<Vec<Recording>> {
+    pub fn mock_recordings(&self, user_id: i64, mock_id: i64) -> Result<Vec<Recording>> {
         let db = self.db.lock().unwrap_or_else(|p| p.into_inner());
         let mut stmt = db.prepare(&format!(
-            "SELECT {REC_COLS} FROM recordings WHERE mock_item_id IN (SELECT id FROM mock_items WHERE mock_id=?) ORDER BY id"
+            "SELECT {REC_COLS} FROM recordings WHERE user_id=? AND mock_item_id IN (SELECT id FROM mock_items WHERE mock_id=?) ORDER BY id"
         ))?;
         let rows = stmt
-            .query_map(params![mock_id], scan_recording)?
+            .query_map(params![user_id, mock_id], scan_recording)?
             .collect::<Result<Vec<_>>>()?;
         Ok(rows)
     }
 
     /// Total the stored takes for the settings page.
-    pub fn recordings_usage(&self) -> Result<(i64, i64)> {
+    pub fn recordings_usage(&self, user_id: i64) -> Result<(i64, i64)> {
         let db = self.db.lock().unwrap_or_else(|p| p.into_inner());
         db.query_row(
-            "SELECT COUNT(*), COALESCE(SUM(size_bytes), 0) FROM recordings",
-            [],
+            "SELECT COUNT(*), COALESCE(SUM(size_bytes), 0) FROM recordings WHERE user_id=?",
+            params![user_id],
             |row| Ok((row.get(0)?, row.get(1)?)),
         )
     }

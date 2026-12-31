@@ -132,12 +132,12 @@ pub struct WeakRow {
 
 impl App {
     /// The most recent BPM recorded for a piece.
-    pub fn latest_bpm(&self, piece_id: i64) -> Result<Option<i64>> {
+    pub fn latest_bpm(&self, user_id: i64, piece_id: i64) -> Result<Option<i64>> {
         let db = self.db.lock().unwrap_or_else(|p| p.into_inner());
         let found = db
             .query_row(
-                "SELECT bpm FROM sessions WHERE piece_id=? AND bpm IS NOT NULL ORDER BY date DESC, id DESC LIMIT 1",
-                params![piece_id],
+                "SELECT bpm FROM sessions WHERE user_id=? AND piece_id=? AND bpm IS NOT NULL ORDER BY date DESC, id DESC LIMIT 1",
+                params![user_id, piece_id],
                 |row| row.get::<_, Option<i64>>(0),
             )
             .ok()
@@ -167,8 +167,8 @@ impl App {
     /// does not ask for does not touch the piece for this audition.
     /// A choice cluster counts as touched when any member is
     /// touched, and counts once in the total.
-    pub fn readiness_coverage(&self, c: &Audition, since: &str) -> Result<StatRow> {
-        let pieces = self.list_pieces(c.id, "", "")?;
+    pub fn readiness_coverage(&self, user_id: i64, c: &Audition, since: &str) -> Result<StatRow> {
+        let pieces = self.list_pieces(user_id, c.id, "", "")?;
         if pieces.is_empty() {
             return Ok(StatRow::default());
         }
@@ -177,10 +177,10 @@ impl App {
             let mut stmt = db.prepare(
                 "SELECT DISTINCT mi.piece_id FROM mock_items mi
 				JOIN mocks m ON m.id = mi.mock_id
-				WHERE m.audition_id = ? AND mi.confidence > 0 AND m.date >= ?",
+				WHERE m.user_id = ? AND m.audition_id = ? AND mi.confidence > 0 AND m.date >= ?",
             )?;
             let rows = stmt
-                .query_map(params![c.id, since], |row| row.get(0))?
+                .query_map(params![user_id, c.id, since], |row| row.get(0))?
                 .collect::<Result<Vec<i64>>>()?;
             rows.into_iter().collect()
         };
@@ -195,9 +195,9 @@ impl App {
                 let db = self.db.lock().unwrap_or_else(|p| p.into_inner());
                 let mut stmt = db.prepare(
                     "SELECT segment_id FROM sessions
-					WHERE piece_id = ? AND minutes > 0 AND date >= ?",
+					WHERE user_id = ? AND piece_id = ? AND minutes > 0 AND date >= ?",
                 )?;
-                stmt.query_map(params![p.id, since], |row| row.get(0))?
+                stmt.query_map(params![user_id, p.id, since], |row| row.get(0))?
                     .collect::<Result<Vec<Option<i64>>>>()?
             };
             if segs.iter().any(|s| crate::segments::counts(*s, &scope)) {
@@ -220,15 +220,15 @@ impl App {
 
     /// The dated confidence ratings of the studied sessions of one
     /// audition, oldest first, read through the scope of each link.
-    pub fn audition_conf_rows(&self, audition_id: i64) -> Result<Vec<ConfSession>> {
+    pub fn audition_conf_rows(&self, user_id: i64, audition_id: i64) -> Result<Vec<ConfSession>> {
         let raw: Vec<(i64, String, i64, Option<i64>)> = {
             let db = self.db.lock().unwrap_or_else(|p| p.into_inner());
             let mut stmt = db.prepare(
                 "SELECT s.piece_id, s.date, s.confidence, s.segment_id FROM sessions s
 				JOIN piece_audition pa ON pa.piece_id = s.piece_id
-				WHERE pa.audition_id = ? AND s.minutes > 0 AND s.confidence > 0 ORDER BY s.date",
+				WHERE pa.audition_id = ? AND s.user_id = ? AND s.minutes > 0 AND s.confidence > 0 ORDER BY s.date",
             )?;
-            stmt.query_map(params![audition_id], |row| {
+            stmt.query_map(params![audition_id, user_id], |row| {
                 Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
             })?
             .collect::<Result<Vec<_>>>()?
@@ -246,12 +246,12 @@ impl App {
 
     /// Count the pieces with a target tempo and how many of them
     /// have a recorded take at or above the target.
-    pub fn readiness_tempo(&self, pieces: &[Piece]) -> Result<(i64, i64)> {
+    pub fn readiness_tempo(&self, user_id: i64, pieces: &[Piece]) -> Result<(i64, i64)> {
         let (mut count, mut at) = (0i64, 0i64);
         for p in pieces {
             let Some(target) = p.target_bpm else { continue };
             count += 1;
-            if let Some(bpm) = self.latest_bpm(p.id)?
+            if let Some(bpm) = self.latest_bpm(user_id, p.id)?
                 && bpm >= target
             {
                 at += 1;
@@ -263,15 +263,20 @@ impl App {
     /// Total the study minutes of one audition, all time and
     /// inside the last seven days, read through the scope of
     /// each link.
-    pub fn readiness_study_time(&self, audition_id: i64, week_ago: &str) -> Result<(i64, i64)> {
+    pub fn readiness_study_time(
+        &self,
+        user_id: i64,
+        audition_id: i64,
+        week_ago: &str,
+    ) -> Result<(i64, i64)> {
         let raw: Vec<(i64, String, i64, Option<i64>)> = {
             let db = self.db.lock().unwrap_or_else(|p| p.into_inner());
             let mut stmt = db.prepare(
                 "SELECT s.piece_id, s.date, s.minutes, s.segment_id FROM sessions s
 				JOIN piece_audition pa ON pa.piece_id = s.piece_id
-				WHERE pa.audition_id = ? AND s.minutes > 0",
+				WHERE pa.audition_id = ? AND s.user_id = ? AND s.minutes > 0",
             )?;
-            stmt.query_map(params![audition_id], |row| {
+            stmt.query_map(params![audition_id, user_id], |row| {
                 Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
             })?
             .collect::<Result<Vec<_>>>()?
@@ -295,19 +300,24 @@ impl App {
     /// their link scope earns, and return the five weakest as the
     /// attack list. A choice cluster ranks once, as the row of
     /// its best member.
-    pub fn readiness_weakest(&self, audition_id: i64, pieces: &[Piece]) -> Result<Vec<WeakRow>> {
+    pub fn readiness_weakest(
+        &self,
+        user_id: i64,
+        audition_id: i64,
+        pieces: &[Piece],
+    ) -> Result<Vec<WeakRow>> {
         let today = chrono::NaiveDate::parse_from_str(&crate::db::today_str(), "%Y-%m-%d")
             .unwrap_or_else(|_| chrono::NaiveDate::from_ymd_opt(1970, 1, 1).unwrap());
         let mut scores: std::collections::HashMap<i64, f64> = std::collections::HashMap::new();
         for p in pieces {
             let scope = self.link_segment_ids(p.id, audition_id)?;
-            let mut sessions = self.prep_sessions(p.id)?;
+            let mut sessions = self.prep_sessions(user_id, p.id)?;
             if !scope.is_empty() {
                 sessions.retain(|s| crate::segments::counts(s.segment_id, &scope));
             }
             let observations = crate::prepmap::merge_mock_observations(
                 &sessions,
-                &self.mock_observations(p.id, Some(audition_id))?,
+                &self.mock_observations(user_id, p.id, Some(audition_id))?,
             );
             let (score, _, _, _) = crate::prepmap::prep_score(p.difficulty, &observations, today);
             scores.insert(p.id, score);
@@ -336,6 +346,9 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The fixture user id in a fresh test database.
+    const UID: i64 = 1;
 
     #[test]
     fn tempo_chart_scales_points_and_target() {
@@ -383,10 +396,10 @@ mod tests {
     }
 
     fn test_app() -> App {
-        App {
-            db: std::sync::Mutex::new(crate::db::open_memory().unwrap()),
-            data_dir: std::path::PathBuf::from("/tmp"),
-            current_user_id: crate::db::SEEDED_USER_ID,
+        {
+            let app = crate::test_support::test_app();
+            crate::test_support::fixture(&app);
+            app
         }
     }
 
@@ -399,7 +412,6 @@ mod tests {
         )
         .unwrap();
         let aid = db.last_insert_rowid();
-        crate::db::ensure_test_user(&db).unwrap();
         db.execute(
             "INSERT INTO enrollments (user_id, audition_id) VALUES (1, ?)",
             params![aid],
@@ -418,8 +430,8 @@ mod tests {
         )
         .unwrap();
         db.execute(
-            "INSERT INTO sessions (date, piece_id, minutes, confidence, bpm) VALUES \
-             ('2026-10-10', ?, 30, 4, 72), ('2026-10-01', ?, 20, 3, 60)",
+            "INSERT INTO sessions (user_id, date, piece_id, minutes, confidence, bpm) VALUES \
+             (1, '2026-10-10', ?, 30, 4, 72), (1, '2026-10-01', ?, 20, 3, 60)",
             params![p1, p1],
         )
         .unwrap();
@@ -454,8 +466,8 @@ mod tests {
     fn latest_bpm_reads_the_newest_session() {
         let app = test_app();
         let (_, p1, p2) = seed(&app);
-        assert_eq!(app.latest_bpm(p1).unwrap(), Some(72));
-        assert_eq!(app.latest_bpm(p2).unwrap(), None);
+        assert_eq!(app.latest_bpm(UID, p1).unwrap(), Some(72));
+        assert_eq!(app.latest_bpm(UID, p2).unwrap(), None);
     }
 
     #[test]
@@ -466,7 +478,7 @@ mod tests {
             name: "Empty".into(),
             ..Default::default()
         };
-        let row = app.readiness_coverage(&aud, "2026-01-01").unwrap();
+        let row = app.readiness_coverage(UID, &aud, "2026-01-01").unwrap();
         assert_eq!(row.pct, 0);
         assert_eq!(row.val, "");
         let (aid, _, _) = seed(&app);
@@ -475,7 +487,7 @@ mod tests {
             name: "A".into(),
             ..Default::default()
         };
-        let row = app.readiness_coverage(&aud, "2026-01-01").unwrap();
+        let row = app.readiness_coverage(UID, &aud, "2026-01-01").unwrap();
         assert_eq!(row.val, "1/2 · 50%");
     }
 
@@ -493,7 +505,7 @@ mod tests {
             // An unrated item of this audition and a rated item
             // of another audition touch nothing here.
             db.execute(
-                "INSERT INTO mocks(audition_id, date) VALUES(?, '2026-10-12')",
+                "INSERT INTO mocks(user_id, audition_id, date) VALUES(1, ?, '2026-10-12')",
                 params![aid],
             )
             .unwrap();
@@ -511,7 +523,7 @@ mod tests {
             .unwrap();
             let other = db.last_insert_rowid();
             db.execute(
-                "INSERT INTO mocks(audition_id, date) VALUES(?, '2026-10-12')",
+                "INSERT INTO mocks(user_id, audition_id, date) VALUES(1, ?, '2026-10-12')",
                 params![other],
             )
             .unwrap();
@@ -523,7 +535,7 @@ mod tests {
             )
             .unwrap();
         }
-        let row = app.readiness_coverage(&aud, "2026-01-01").unwrap();
+        let row = app.readiness_coverage(UID, &aud, "2026-01-01").unwrap();
         assert_eq!(row.val, "1/2 · 50%");
         {
             let db = app.db.lock().unwrap();
@@ -533,7 +545,7 @@ mod tests {
             )
             .unwrap();
         }
-        let row = app.readiness_coverage(&aud, "2026-01-01").unwrap();
+        let row = app.readiness_coverage(UID, &aud, "2026-01-01").unwrap();
         assert_eq!(row.val, "2/2 · 100%");
     }
 
@@ -541,13 +553,13 @@ mod tests {
     fn conf_rows_and_study_time_read_sessions() {
         let app = test_app();
         let (aid, _, _) = seed(&app);
-        let rows = app.audition_conf_rows(aid).unwrap();
+        let rows = app.audition_conf_rows(UID, aid).unwrap();
         assert_eq!(rows.len(), 2);
         assert_eq!(rows[0].conf, 3);
-        let (all, week) = app.readiness_study_time(aid, "2026-10-05").unwrap();
+        let (all, week) = app.readiness_study_time(UID, aid, "2026-10-05").unwrap();
         assert_eq!(all, 50);
         assert_eq!(week, 30);
-        let (all, _) = app.readiness_study_time(9, "2026-10-05").unwrap();
+        let (all, _) = app.readiness_study_time(UID, 9, "2026-10-05").unwrap();
         assert_eq!(all, 0);
     }
 
@@ -572,7 +584,7 @@ mod tests {
                 ..Default::default()
             },
         ];
-        let (count, at) = app.readiness_tempo(&pieces).unwrap();
+        let (count, at) = app.readiness_tempo(UID, &pieces).unwrap();
         assert_eq!(count, 2);
         assert_eq!(at, 1);
     }
@@ -602,7 +614,7 @@ mod tests {
                 ..Default::default()
             },
         ];
-        let rows = app.readiness_weakest(1, &pieces).unwrap();
+        let rows = app.readiness_weakest(UID, 1, &pieces).unwrap();
         assert_eq!(rows.len(), 2);
         assert_eq!(rows[0].title, "C1 — W1");
     }
@@ -619,7 +631,6 @@ mod tests {
         )
         .unwrap();
         let aid = db.last_insert_rowid();
-        crate::db::ensure_test_user(&db).unwrap();
         db.execute(
             "INSERT INTO enrollments (user_id, audition_id) VALUES (1, ?)",
             params![aid],
@@ -643,7 +654,7 @@ mod tests {
     fn seed_session(app: &App, date: &str, piece: i64, minutes: i64, conf: i64) {
         let db = app.db.lock().unwrap();
         db.execute(
-            "INSERT INTO sessions (date, piece_id, minutes, confidence, note) VALUES (?, ?, ?, ?, '')",
+            "INSERT INTO sessions (user_id, date, piece_id, minutes, confidence, note) VALUES (1, ?, ?, ?, ?, '')",
             params![date, piece, minutes, conf],
         )
         .unwrap();
@@ -665,7 +676,7 @@ mod tests {
             name: "A".into(),
             ..Default::default()
         };
-        let row = app.readiness_coverage(&aud, "2026-01-01").unwrap();
+        let row = app.readiness_coverage(UID, &aud, "2026-01-01").unwrap();
         assert_eq!(row.val, "3/3 · 100%");
     }
 
@@ -679,8 +690,8 @@ mod tests {
         seed_session(&app, "2026-10-10", ids[1], 0, 3);
         seed_session(&app, "2026-10-10", ids[3], 0, 4);
         seed_session(&app, "2026-10-10", ids[4], 0, 2);
-        let pieces = app.list_pieces(aid, "", "").unwrap();
-        let rows = app.readiness_weakest(aid, &pieces).unwrap();
+        let pieces = app.list_pieces(UID, aid, "", "").unwrap();
+        let rows = app.readiness_weakest(UID, aid, &pieces).unwrap();
         assert_eq!(rows.len(), 3);
         assert_eq!(rows[0].piece_id, ids[4]);
         assert_eq!(rows[0].prep, 15);
@@ -696,11 +707,14 @@ mod tests {
 mod scope_tests {
     use super::*;
 
+    /// The fixture user id in a fresh test database.
+    const UID: i64 = 1;
+
     fn test_app() -> App {
-        App {
-            db: std::sync::Mutex::new(crate::db::open_memory().unwrap()),
-            data_dir: std::path::PathBuf::from("/tmp"),
-            current_user_id: crate::db::SEEDED_USER_ID,
+        {
+            let app = crate::test_support::test_app();
+            crate::test_support::fixture(&app);
+            app
         }
     }
 
@@ -719,7 +733,6 @@ mod scope_tests {
         .unwrap();
         let a2 = db.last_insert_rowid();
         let a1 = a2 - 1;
-        crate::db::ensure_test_user(&db).unwrap();
         db.execute(
             "INSERT INTO enrollments (user_id, audition_id) VALUES (1, ?), (1, ?)",
             params![a1, a2],
@@ -749,9 +762,9 @@ mod scope_tests {
         )
         .unwrap();
         db.execute(
-            "INSERT INTO sessions (date, piece_id, minutes, confidence, segment_id) VALUES \
-             ('2026-10-10', ?, 30, 4, NULL), ('2026-10-09', ?, 25, 5, 30), \
-             ('2026-10-11', ?, 15, 2, 31), ('2026-10-10', ?, 40, 3, 32)",
+            "INSERT INTO sessions (user_id, date, piece_id, minutes, confidence, segment_id) VALUES \
+             (1, '2026-10-10', ?, 30, 4, NULL), (1, '2026-10-09', ?, 25, 5, 30), \
+             (1, '2026-10-11', ?, 15, 2, 31), (1, '2026-10-10', ?, 40, 3, 32)",
             params![p1, p2, p2, p3],
         )
         .unwrap();
@@ -765,19 +778,19 @@ mod scope_tests {
         // Confidence rows: each audition reads the whole-piece
         // session and its own segment session, never the other
         // audition segment (no sideways credit).
-        let rows = app.audition_conf_rows(a1).unwrap();
+        let rows = app.audition_conf_rows(UID, a1).unwrap();
         assert_eq!(rows.len(), 3);
         assert_eq!(rows[0].conf, 5);
-        let rows = app.audition_conf_rows(a2).unwrap();
+        let rows = app.audition_conf_rows(UID, a2).unwrap();
         assert_eq!(rows.len(), 2);
         assert!(rows.iter().all(|r| r.conf != 5 && r.conf != 3));
         // Study time follows the same rule.
         assert_eq!(
-            app.readiness_study_time(a1, "2026-10-05").unwrap(),
+            app.readiness_study_time(UID, a1, "2026-10-05").unwrap(),
             (95, 95)
         );
         assert_eq!(
-            app.readiness_study_time(a2, "2026-10-05").unwrap(),
+            app.readiness_study_time(UID, a2, "2026-10-05").unwrap(),
             (45, 45)
         );
         // Coverage: piece 3 is touched only for audition 1.
@@ -792,20 +805,24 @@ mod scope_tests {
             ..Default::default()
         };
         assert_eq!(
-            app.readiness_coverage(&aud1, "2026-01-01").unwrap().val,
+            app.readiness_coverage(UID, &aud1, "2026-01-01")
+                .unwrap()
+                .val,
             "3/3 · 100%"
         );
         assert_eq!(
-            app.readiness_coverage(&aud2, "2026-01-01").unwrap().val,
+            app.readiness_coverage(UID, &aud2, "2026-01-01")
+                .unwrap()
+                .val,
             "2/3 · 66%"
         );
         // Weakest: for audition 2, piece 3 earns nothing from
         // its out-of-scope session and ranks first at zero.
-        let pieces = app.list_pieces(a2, "", "").unwrap();
-        let rows = app.readiness_weakest(a2, &pieces).unwrap();
+        let pieces = app.list_pieces(UID, a2, "", "").unwrap();
+        let rows = app.readiness_weakest(UID, a2, &pieces).unwrap();
         assert_eq!(rows[0].piece_id, p3);
         assert_eq!(rows[0].prep, 0);
-        let rows = app.readiness_weakest(a1, &pieces).unwrap();
+        let rows = app.readiness_weakest(UID, a1, &pieces).unwrap();
         assert!(rows.iter().all(|r| r.prep > 0));
     }
 }

@@ -1183,8 +1183,11 @@ fn compare_link_segments(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::db::{SEEDED_USER_ID, ensure_test_user, open_db, open_memory};
+    use crate::db::{open_db, open_memory};
     use crate::seed_data::SEED;
+
+    /// The fixture user id in a fresh test database.
+    const UID: i64 = 1;
 
     fn count(db: &Connection, table: &str) -> i64 {
         db.query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |r| r.get(0))
@@ -1403,17 +1406,21 @@ mod tests {
         cleanup(&path);
         let session_id = {
             let db = open_db(&path).unwrap();
-            ensure_test_user(&db).unwrap();
             db.execute(
-                "INSERT INTO sessions(date, piece_id, minutes, confidence, note)
-                VALUES('2026-11-20', 1, 30, 4, 'kept')",
+                "INSERT INTO users(id, name, email) VALUES(1, '', 'user@example.test')",
+                [],
+            )
+            .unwrap();
+            db.execute(
+                "INSERT INTO sessions(user_id, date, piece_id, minutes, confidence, note)
+                VALUES(1, '2026-11-20', 1, 30, 4, 'kept')",
                 [],
             )
             .unwrap();
             let id = db.last_insert_rowid();
             db.execute(
                 "INSERT INTO enrollments(user_id, audition_id) VALUES(?, 1)",
-                params![SEEDED_USER_ID],
+                params![UID],
             )
             .unwrap();
             // The user priority lives in the enrollment. The
@@ -1421,7 +1428,7 @@ mod tests {
             // restart.
             db.execute(
                 "UPDATE enrollments SET weight=5 WHERE user_id=? AND audition_id=1",
-                params![SEEDED_USER_ID],
+                params![UID],
             )
             .unwrap();
             drop(db);
@@ -1441,7 +1448,7 @@ mod tests {
         let enrolled: i64 = db
             .query_row(
                 "SELECT COUNT(*) FROM enrollments WHERE user_id=? AND audition_id=1",
-                params![SEEDED_USER_ID],
+                params![UID],
                 |r| r.get(0),
             )
             .unwrap();
@@ -1449,7 +1456,7 @@ mod tests {
         let weight: i64 = db
             .query_row(
                 "SELECT weight FROM enrollments WHERE user_id=? AND audition_id=1",
-                params![SEEDED_USER_ID],
+                params![UID],
                 |r| r.get(0),
             )
             .unwrap();

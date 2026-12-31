@@ -571,25 +571,25 @@ pub struct RawDiaryStats {
 
 impl App {
     /// The total studied minutes of every piece that has any.
-    pub fn piece_totals(&self) -> Result<Vec<i64>> {
+    pub fn piece_totals(&self, user_id: i64) -> Result<Vec<i64>> {
         let db = self.db.lock().unwrap_or_else(|p| p.into_inner());
         let mut stmt = db.prepare(
-            "SELECT COALESCE(SUM(minutes),0) FROM sessions GROUP BY piece_id HAVING SUM(minutes) > 0",
+            "SELECT COALESCE(SUM(minutes),0) FROM sessions WHERE user_id=? GROUP BY piece_id HAVING SUM(minutes) > 0",
         )?;
         let rows = stmt
-            .query_map([], |row| row.get(0))?
+            .query_map(params![user_id], |row| row.get(0))?
             .collect::<Result<Vec<i64>>>()?;
         Ok(rows)
     }
 
     /// The studied minutes of every day that has any, oldest first.
-    pub fn day_totals(&self) -> Result<Vec<DayTotal>> {
+    pub fn day_totals(&self, user_id: i64) -> Result<Vec<DayTotal>> {
         let db = self.db.lock().unwrap_or_else(|p| p.into_inner());
         let mut stmt = db.prepare(
-            "SELECT date, COALESCE(SUM(minutes),0) FROM sessions GROUP BY date HAVING SUM(minutes) > 0 ORDER BY date",
+            "SELECT date, COALESCE(SUM(minutes),0) FROM sessions WHERE user_id=? GROUP BY date HAVING SUM(minutes) > 0 ORDER BY date",
         )?;
         let rows = stmt
-            .query_map([], |row| {
+            .query_map(params![user_id], |row| {
                 Ok(DayTotal {
                     date: row.get(0)?,
                     minutes: row.get(1)?,
@@ -601,7 +601,7 @@ impl App {
 
     /// Total the study time of every audition: a session counts
     /// toward every audition its piece is linked to.
-    pub fn audition_time_rows(&self) -> Result<Vec<StatRow>> {
+    pub fn audition_time_rows(&self, user_id: i64) -> Result<Vec<StatRow>> {
         let db = self.db.lock().unwrap_or_else(|p| p.into_inner());
         let mut stmt = db.prepare(
             "SELECT t.short_name, i.name, r.name, o.name, SUM(s.minutes)
@@ -612,10 +612,10 @@ impl App {
 			JOIN instruments i ON i.id = au.instrument_id
 			JOIN roles r ON r.id = au.role_id
 			LEFT JOIN roles o ON o.id = au.obligation_role_id
-			WHERE s.minutes > 0 GROUP BY au.id ORDER BY SUM(s.minutes) DESC",
+			WHERE s.user_id = ? AND s.minutes > 0 GROUP BY au.id ORDER BY SUM(s.minutes) DESC",
         )?;
         let rows = stmt
-            .query_map([], |row| {
+            .query_map(params![user_id], |row| {
                 let obligation: Option<String> = row.get(3)?;
                 Ok((
                     crate::db::derived_audition_name(
@@ -645,7 +645,7 @@ impl App {
 
     /// Measure, for each upcoming audition, how many of its pieces
     /// saw study time or a mock in the last 14 days.
-    pub fn coverage_rows(&self) -> Result<Vec<StatRow>> {
+    pub fn coverage_rows(&self, user_id: i64) -> Result<Vec<StatRow>> {
         let today_s = crate::db::today_str();
         let today = chrono::NaiveDate::parse_from_str(&today_s, "%Y-%m-%d").unwrap_or_default();
         let since = (today - chrono::Duration::days(13))
@@ -659,7 +659,7 @@ impl App {
 			COUNT(DISTINCT p.id),
 			COUNT(DISTINCT CASE WHEN s.id IS NOT NULL OR EXISTS (
 				SELECT 1 FROM mock_items mi JOIN mocks m ON m.id = mi.mock_id
-				WHERE mi.piece_id = p.id AND m.audition_id = au.id
+				WHERE mi.piece_id = p.id AND m.user_id = ? AND m.audition_id = au.id
 				AND mi.confidence > 0 AND m.date >= ?) THEN p.id END)
 			FROM auditions au
 			JOIN theaters t ON t.id = au.theater_id
@@ -668,12 +668,12 @@ impl App {
 			LEFT JOIN roles o ON o.id = au.obligation_role_id
 			JOIN piece_audition pa ON pa.audition_id = au.id
 			JOIN pieces p ON p.id = pa.piece_id
-			LEFT JOIN sessions s ON s.piece_id = p.id AND s.minutes > 0 AND s.date >= ?
+			LEFT JOIN sessions s ON s.piece_id = p.id AND s.user_id = ? AND s.minutes > 0 AND s.date >= ?
 			WHERE au.audition_date >= ?
 			GROUP BY au.id ORDER BY au.audition_date",
         )?;
         let rows = stmt
-            .query_map(params![since, since, today_s], |row| {
+            .query_map(params![user_id, since, user_id, since, today_s], |row| {
                 let obligation: Option<String> = row.get(3)?;
                 Ok((
                     crate::db::derived_audition_name(
@@ -703,13 +703,13 @@ impl App {
     }
 
     /// Studied, rated sessions as confidence observations.
-    pub fn conf_rows(&self) -> Result<Vec<ConfSession>> {
+    pub fn conf_rows(&self, user_id: i64) -> Result<Vec<ConfSession>> {
         let db = self.db.lock().unwrap_or_else(|p| p.into_inner());
         let mut stmt = db.prepare(
-            "SELECT date, confidence FROM sessions WHERE minutes > 0 AND confidence > 0 ORDER BY date",
+            "SELECT date, confidence FROM sessions WHERE user_id=? AND minutes > 0 AND confidence > 0 ORDER BY date",
         )?;
         let rows = stmt
-            .query_map([], |row| {
+            .query_map(params![user_id], |row| {
                 Ok(ConfSession {
                     date: row.get(0)?,
                     conf: row.get(1)?,
@@ -722,15 +722,15 @@ impl App {
     /// The aggregates behind the diary charts, unrendered:
     /// distribution bands, weekly hours, weekly confidence,
     /// consistency counts, and the current streak.
-    pub fn raw_diary_stats(&self) -> Result<RawDiaryStats> {
-        let totals = self.piece_totals()?;
+    pub fn raw_diary_stats(&self, user_id: i64) -> Result<RawDiaryStats> {
+        let totals = self.piece_totals(user_id)?;
         let mut counts = vec![0i64; DIST_EDGES.len() - 1];
         for tot in &totals {
             if *tot > 0 {
                 counts[dist_bucket(*tot)] += 1;
             }
         }
-        let days = self.day_totals()?;
+        let days = self.day_totals(user_id)?;
         Ok(RawDiaryStats {
             dist: counts
                 .iter()
@@ -742,21 +742,21 @@ impl App {
                 .collect(),
             dist_pieces: totals.len() as i64,
             weeks: aggregate_weeks(&days),
-            conf_weeks: aggregate_conf_weeks(&self.conf_rows()?),
+            conf_weeks: aggregate_conf_weeks(&self.conf_rows(user_id)?),
             week_counts: week_counts(&days),
             streak: current_streak(&days, &crate::db::today_str()),
         })
     }
 
-    pub fn diary_stats(&self, lang: &str) -> Result<DiaryStats> {
+    pub fn diary_stats(&self, user_id: i64, lang: &str) -> Result<DiaryStats> {
         let mut out = DiaryStats::default();
-        let totals = self.piece_totals()?;
+        let totals = self.piece_totals(user_id)?;
         if !totals.is_empty() {
             out.dist = build_dist_chart(&totals);
             out.dist_pieces = totals.len() as i64;
             out.has_dist = true;
         }
-        let days = self.day_totals()?;
+        let days = self.day_totals(user_id)?;
         let weeks = aggregate_weeks(&days);
         if !weeks.is_empty() {
             out.weeks = build_week_chart(&weeks, lang);
@@ -768,10 +768,10 @@ impl App {
             out.has_const = true;
         }
         out.streak = current_streak(&days, &crate::db::today_str());
-        out.auditions = self.audition_time_rows()?;
-        out.coverage = self.coverage_rows()?;
+        out.auditions = self.audition_time_rows(user_id)?;
+        out.coverage = self.coverage_rows(user_id)?;
         // Mean confidence of studied, rated sessions, by week.
-        let conf_rows = self.conf_rows()?;
+        let conf_rows = self.conf_rows(user_id)?;
         let cweeks = aggregate_conf_weeks(&conf_rows);
         if !cweeks.is_empty() {
             out.conf = build_conf_chart(&cweeks, lang);
@@ -784,6 +784,9 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The fixture user id in a fresh test database.
+    const UID: i64 = 1;
 
     #[test]
     fn buckets_and_labels() {
@@ -1064,10 +1067,10 @@ mod tests {
     // ---------- coverage batch: App aggregations ----------
 
     fn test_app() -> App {
-        App {
-            db: std::sync::Mutex::new(crate::db::open_memory().unwrap()),
-            data_dir: std::path::PathBuf::from("/tmp"),
-            current_user_id: crate::db::SEEDED_USER_ID,
+        {
+            let app = crate::test_support::test_app();
+            crate::test_support::fixture(&app);
+            app
         }
     }
 
@@ -1128,13 +1131,13 @@ mod tests {
             (-20, 104, 15, 1),
         ] {
             db.execute(
-                "INSERT INTO sessions (date, piece_id, minutes, confidence, note) VALUES (?, ?, ?, ?, '')",
+                "INSERT INTO sessions (user_id, date, piece_id, minutes, confidence, note) VALUES (1, ?, ?, ?, ?, '')",
                 params![rel_day(offset), piece, minutes, conf],
             )
             .unwrap();
         }
         db.execute(
-            "INSERT INTO mocks (id, audition_id, date) VALUES (1, 101, ?)",
+            "INSERT INTO mocks (id, user_id, audition_id, date) VALUES (1, 1, 101, ?)",
             params![rel_day(-5)],
         )
         .unwrap();
@@ -1149,21 +1152,21 @@ mod tests {
     fn aggregations_on_a_seeded_database() {
         let app = test_app();
         seed_stats(&app);
-        let mut totals = app.piece_totals().unwrap();
+        let mut totals = app.piece_totals(UID).unwrap();
         totals.sort_unstable();
         assert_eq!(totals, vec![10, 15, 80, 99]);
-        let days = app.day_totals().unwrap();
+        let days = app.day_totals(UID).unwrap();
         assert_eq!(days.len(), 2);
         assert_eq!(days[0].minutes, 75);
         assert_eq!(days[1].minutes, 129);
-        let rows = app.audition_time_rows().unwrap();
+        let rows = app.audition_time_rows(UID).unwrap();
         assert_eq!(rows.len(), 4);
         assert_eq!(rows[0].name, "A1: Cello (Fila)");
         assert_eq!(rows[0].pct, 100);
         assert_eq!(rows[0].val, "3:09h");
         let a2 = rows.iter().find(|r| r.name == "A2: Cello (Fila)").unwrap();
         assert_eq!(a2.pct, 13);
-        let coverage = app.coverage_rows().unwrap();
+        let coverage = app.coverage_rows(UID).unwrap();
         let ours: Vec<_> = coverage
             .iter()
             .filter(|r| {
@@ -1185,7 +1188,7 @@ mod tests {
         assert_eq!(a2.val, "0/2 · 0%");
         let a3 = ours.iter().find(|r| r.name == "A3: Cello (Fila)").unwrap();
         assert_eq!(a3.val, "1/1 · 100%");
-        let stats = app.diary_stats("en").unwrap();
+        let stats = app.diary_stats(UID, "en").unwrap();
         assert!(stats.has_dist);
         assert_eq!(stats.dist_pieces, 4);
         assert!(stats.has_weeks);
@@ -1212,16 +1215,16 @@ mod tests {
     #[test]
     fn aggregations_on_an_empty_database() {
         let app = test_app();
-        assert!(app.piece_totals().unwrap().is_empty());
-        assert!(app.day_totals().unwrap().is_empty());
-        assert!(app.audition_time_rows().unwrap().is_empty());
+        assert!(app.piece_totals(UID).unwrap().is_empty());
+        assert!(app.day_totals(UID).unwrap().is_empty());
+        assert!(app.audition_time_rows(UID).unwrap().is_empty());
         assert!(
-            app.coverage_rows()
+            app.coverage_rows(UID)
                 .unwrap()
                 .iter()
                 .all(|r| r.val.starts_with("0/"))
         );
-        let stats = app.diary_stats("en").unwrap();
+        let stats = app.diary_stats(UID, "en").unwrap();
         assert!(!stats.has_dist);
         assert!(!stats.has_weeks);
         assert!(!stats.has_const);

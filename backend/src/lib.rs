@@ -2,6 +2,7 @@
 //! orchestra auditions.
 
 pub mod api;
+pub mod auth;
 pub mod db;
 pub mod handlers;
 pub mod i18n;
@@ -14,3 +15,6 @@ pub mod seed;
 pub mod seed_data;
 pub mod segments;
 pub mod stats;
+
+#[cfg(any(test, feature = "test-support"))]
+pub mod test_support;

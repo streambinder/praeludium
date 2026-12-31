@@ -195,18 +195,19 @@ impl App {
     /// units: each choice cluster counts once, at its best member.
     pub fn audition_prep_stats(
         &self,
+        user_id: i64,
     ) -> Result<(
         std::collections::HashMap<i64, i64>,
         std::collections::HashMap<i64, f64>,
     )> {
         // Only levels and scores are read here; tile titles keep the
         // source language and are discarded by the caller.
-        let tiles = self.prep_tiles(&crate::db::today_str(), PREP_BIAS_DESKTOP, "en")?;
+        let tiles = self.prep_tiles(user_id, &crate::db::today_str(), PREP_BIAS_DESKTOP, "en")?;
         let mut scores = std::collections::HashMap::new();
         for t in &tiles {
             scores.insert(t.piece_id, t.prep);
         }
-        let pieces = self.list_pieces(0, "", "")?;
+        let pieces = self.list_pieces(user_id, 0, "", "")?;
         let mut levels = std::collections::HashMap::new();
         let mut means = std::collections::HashMap::new();
         for id in linked_audition_ids(&pieces) {
@@ -223,8 +224,12 @@ impl App {
 
     /// Fill level and prep on each audition with today's
     /// preparation values, for the standard audition card.
-    pub fn stamp_audition_prep(&self, auditions: &mut [crate::db::Audition]) -> Result<()> {
-        let (levels, means) = self.audition_prep_stats()?;
+    pub fn stamp_audition_prep(
+        &self,
+        user_id: i64,
+        auditions: &mut [crate::db::Audition],
+    ) -> Result<()> {
+        let (levels, means) = self.audition_prep_stats(user_id)?;
         for aud in auditions.iter_mut() {
             aud.level = levels.get(&aud.id).copied().unwrap_or(0);
             aud.prep = means.get(&aud.id).copied().unwrap_or(0.0);
@@ -234,15 +239,15 @@ impl App {
 
     /// Fill level and prep on each piece and on its linked auditions
     /// with today's preparation values, for cards and chips.
-    pub fn stamp_prep_levels(&self, pieces: &mut [crate::db::Piece]) -> Result<()> {
-        let tiles = self.prep_tiles(&crate::db::today_str(), PREP_BIAS_DESKTOP, "en")?;
+    pub fn stamp_prep_levels(&self, user_id: i64, pieces: &mut [crate::db::Piece]) -> Result<()> {
+        let tiles = self.prep_tiles(user_id, &crate::db::today_str(), PREP_BIAS_DESKTOP, "en")?;
         let mut by_piece = std::collections::HashMap::new();
         let mut scores = std::collections::HashMap::new();
         for t in &tiles {
             by_piece.insert(t.piece_id, t.level);
             scores.insert(t.piece_id, t.prep);
         }
-        let all = self.list_pieces(0, "", "")?;
+        let all = self.list_pieces(user_id, 0, "", "")?;
         let mut levels = std::collections::HashMap::new();
         let mut means = std::collections::HashMap::new();
         for id in linked_audition_ids(&all) {
@@ -266,14 +271,14 @@ impl App {
     }
 
     /// All sessions for a piece, newest first.
-    pub fn prep_sessions(&self, piece_id: i64) -> Result<Vec<PrepSession>> {
+    pub fn prep_sessions(&self, user_id: i64, piece_id: i64) -> Result<Vec<PrepSession>> {
         let db = self.db.lock().unwrap_or_else(|p| p.into_inner());
         let mut stmt = db.prepare(
             "SELECT date, minutes, confidence, segment_id, note FROM sessions
-			WHERE piece_id=? ORDER BY date DESC, id DESC",
+			WHERE user_id=? AND piece_id=? ORDER BY date DESC, id DESC",
         )?;
         let rows = stmt
-            .query_map(params![piece_id], |row| {
+            .query_map(params![user_id, piece_id], |row| {
                 Ok(PrepSession {
                     date: row.get(0)?,
                     minutes: row.get(1)?,
@@ -288,19 +293,26 @@ impl App {
 
     /// The treemap tiles for every active piece, laid out with the
     /// given aspect bias.
-    pub fn prep_tiles(&self, today: &str, bias: f64, lang: &str) -> Result<Vec<PrepTile>> {
-        self.prep_tiles_for(today, bias, PrepFilter::All, lang)
+    pub fn prep_tiles(
+        &self,
+        user_id: i64,
+        today: &str,
+        bias: f64,
+        lang: &str,
+    ) -> Result<Vec<PrepTile>> {
+        self.prep_tiles_for(user_id, today, bias, PrepFilter::All, lang)
     }
 
     /// Build the preparation map tiles for one filter view.
     pub fn prep_tiles_for(
         &self,
+        user_id: i64,
         today_str: &str,
         bias: f64,
         filter: PrepFilter<'_>,
         lang: &str,
     ) -> Result<Vec<PrepTile>> {
-        let pieces = self.list_pieces(0, "", "")?;
+        let pieces = self.list_pieces(user_id, 0, "", "")?;
         let today = chrono::NaiveDate::parse_from_str(today_str, "%Y-%m-%d").map_err(|e| {
             rusqlite::Error::FromSqlConversionFailure(0, rusqlite::types::Type::Text, Box::new(e))
         })?;
@@ -326,15 +338,17 @@ impl App {
             {
                 continue;
             }
-            let mut sessions = self.prep_sessions(p.id)?;
+            let mut sessions = self.prep_sessions(user_id, p.id)?;
             if let Some(aid) = scope_audition {
                 let scope = self.link_segment_ids(p.id, aid)?;
                 if !scope.is_empty() {
                     sessions.retain(|s| crate::segments::counts(s.segment_id, &scope));
                 }
             }
-            let observations =
-                merge_mock_observations(&sessions, &self.mock_observations(p.id, scope_audition)?);
+            let observations = merge_mock_observations(
+                &sessions,
+                &self.mock_observations(user_id, p.id, scope_audition)?,
+            );
             let (score, level, avg_conf, rated) = prep_score(p.difficulty, &observations, today);
             let minutes: i64 = sessions.iter().map(|s| s.minutes).sum();
             let label = format!("{} — {}", p.composer, p.work).trim().to_string();
@@ -700,6 +714,9 @@ fn layout_virtual(tiles: &mut [PrepTile], x: f64, y: f64, w: f64, h: f64, bias: 
 mod tests {
     use super::*;
 
+    /// The fixture user id in a fresh test database.
+    const UID: i64 = 1;
+
     fn day(s: &str) -> chrono::NaiveDate {
         chrono::NaiveDate::parse_from_str(s, "%Y-%m-%d").unwrap()
     }
@@ -778,10 +795,10 @@ mod tests {
     }
 
     fn test_app() -> App {
-        App {
-            db: std::sync::Mutex::new(crate::db::open_memory().unwrap()),
-            data_dir: std::path::PathBuf::from("/tmp"),
-            current_user_id: crate::db::SEEDED_USER_ID,
+        {
+            let app = crate::test_support::test_app();
+            crate::test_support::fixture(&app);
+            app
         }
     }
 
@@ -858,6 +875,7 @@ mod tests {
         let selected: std::collections::HashSet<i64> = [aid].into_iter().collect();
         let tiles = app
             .prep_tiles_for(
+                UID,
                 "2026-10-14",
                 PREP_BIAS_DESKTOP,
                 PrepFilter::Selected(&selected),
@@ -885,7 +903,7 @@ mod tests {
         {
             let db = app.db.lock().unwrap();
             db.execute(
-                "INSERT INTO sessions (date, piece_id, minutes, confidence, note) VALUES ('2026-10-13', ?, 30, 4, '')",
+                "INSERT INTO sessions (user_id, date, piece_id, minutes, confidence, note) VALUES (1, '2026-10-13', ?, 30, 4, '')",
                 rusqlite::params![p2],
             )
             .unwrap();
@@ -893,6 +911,7 @@ mod tests {
         let selected: std::collections::HashSet<i64> = [aid].into_iter().collect();
         let tiles = app
             .prep_tiles_for(
+                UID,
                 "2026-10-14",
                 PREP_BIAS_DESKTOP,
                 PrepFilter::Selected(&selected),
@@ -915,6 +934,7 @@ mod tests {
         let selected: std::collections::HashSet<i64> = [aid].into_iter().collect();
         let tiles = app
             .prep_tiles_for(
+                UID,
                 "2026-10-14",
                 PREP_BIAS_DESKTOP,
                 PrepFilter::Selected(&selected),
@@ -960,6 +980,7 @@ mod tests {
         let upcoming_sel: std::collections::HashSet<i64> = [upcoming].into_iter().collect();
         let tiles = app
             .prep_tiles_for(
+                UID,
                 "2026-10-14",
                 PREP_BIAS_DESKTOP,
                 PrepFilter::Upcoming(&upcoming_sel),
@@ -974,6 +995,7 @@ mod tests {
         let past_sel: std::collections::HashSet<i64> = [past].into_iter().collect();
         let tiles = app
             .prep_tiles_for(
+                UID,
                 "2026-10-14",
                 PREP_BIAS_DESKTOP,
                 PrepFilter::Selected(&past_sel),
@@ -997,10 +1019,9 @@ mod tests {
         )
         .unwrap();
         let aid = db.last_insert_rowid();
-        crate::db::ensure_test_user(&db).unwrap();
         db.execute(
             "INSERT INTO enrollments (user_id, audition_id, weight) VALUES (?, ?, 4)",
-            rusqlite::params![crate::db::SEEDED_USER_ID, aid],
+            rusqlite::params![UID, aid],
         )
         .unwrap();
         db.execute(
@@ -1016,7 +1037,7 @@ mod tests {
         )
         .unwrap();
         db.execute(
-            "INSERT INTO sessions (date, piece_id, minutes, confidence, note) VALUES ('2026-10-13', ?, 30, 4, '')",
+            "INSERT INTO sessions (user_id, date, piece_id, minutes, confidence, note) VALUES (1, '2026-10-13', ?, 30, 4, '')",
             rusqlite::params![p1],
         )
         .unwrap();
@@ -1028,7 +1049,7 @@ mod tests {
         let app = test_app();
         let (aid, p1, _) = seed_pool(&app);
         let wide = app
-            .prep_tiles("2026-10-14", PREP_BIAS_DESKTOP, "en")
+            .prep_tiles(UID, "2026-10-14", PREP_BIAS_DESKTOP, "en")
             .unwrap();
         let single = wide
             .iter()
@@ -1037,6 +1058,7 @@ mod tests {
         let selected: std::collections::HashSet<i64> = [aid].into_iter().collect();
         let tiles = app
             .prep_tiles_for(
+                UID,
                 "2026-10-14",
                 PREP_BIAS_DESKTOP,
                 PrepFilter::Selected(&selected),

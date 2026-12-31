@@ -6,9 +6,9 @@
 
 use axum::body::Body;
 use axum::http::{Request, StatusCode, header};
-use praeludium::db::{App, open_memory};
+use praeludium::db::App;
 use praeludium::handlers::router_with_app_dir;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use tower::ServiceExt;
 
 fn seed_piece(app: &App, composer: &str, work: &str, kind: &str, difficulty: i64) -> i64 {
@@ -40,6 +40,9 @@ fn form_req(path: &str, body: &str) -> Request<Body> {
     Request::builder()
         .method("POST")
         .uri(path)
+        .header(header::HOST, "localhost")
+        .header(header::ORIGIN, "http://localhost")
+        .header(header::COOKIE, praeludium::test_support::FIXTURE_COOKIE)
         .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
         .body(Body::from(body.to_string()))
         .unwrap()
@@ -73,11 +76,13 @@ fn cutover_router() -> (axum::Router, Arc<App>, std::path::PathBuf) {
     ] {
         std::fs::write(dir.join(icon), "png").unwrap();
     }
-    let app = Arc::new(App {
-        db: Mutex::new(open_memory().unwrap()),
-        data_dir: dir.clone(),
-        current_user_id: praeludium::db::SEEDED_USER_ID,
-    });
+    let app = Arc::new(praeludium::test_support::test_app_with(
+        praeludium::auth::AuthSettings::default(),
+        praeludium::test_support::FakeMailer::new(),
+        std::sync::Arc::new(chrono::Utc::now),
+        dir.clone(),
+    ));
+    praeludium::test_support::fixture(&app);
     let r = router_with_app_dir(app.clone(), dir.clone());
     (r, app, dir)
 }
@@ -97,6 +102,12 @@ async fn cutover_app_routes_serve_the_entry() {
         "/diary/day/2026-12-28",
         "/diary/piece/7",
         "/settings",
+        "/login",
+        "/register",
+        "/auth/pending",
+        "/auth/verify",
+        "/auth/reset",
+        "/setup",
     ] {
         let resp = r.clone().oneshot(req("GET", path)).await.unwrap();
         assert_eq!(resp.status(), StatusCode::OK, "{path}");
@@ -240,6 +251,9 @@ async fn cutover_share_link_survives_on_the_production_table() {
     let upload = Request::builder()
         .method("POST")
         .uri(format!("/api/pieces/{pid}/recordings"))
+        .header(header::HOST, "localhost")
+        .header(header::ORIGIN, "http://localhost")
+        .header(header::COOKIE, praeludium::test_support::FIXTURE_COOKIE)
         .header(
             header::CONTENT_TYPE,
             format!("multipart/form-data; boundary={boundary}"),
@@ -277,5 +291,20 @@ async fn cutover_share_link_survives_on_the_production_table() {
         .unwrap();
     assert_eq!(resp.status(), StatusCode::OK);
     assert_eq!(body_string(resp).await, "WEBMDATA0123456789");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn token_landing_routes_send_no_referrer() {
+    let (r, _app, dir) = cutover_router();
+    for path in ["/auth/verify", "/auth/reset"] {
+        let resp = r.clone().oneshot(req("GET", path)).await.unwrap();
+        assert_eq!(resp.status(), StatusCode::OK, "{path}");
+        assert_eq!(
+            resp.headers().get("referrer-policy").unwrap(),
+            "no-referrer",
+            "{path}"
+        );
+    }
     let _ = std::fs::remove_dir_all(&dir);
 }

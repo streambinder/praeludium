@@ -66,14 +66,9 @@ async fn run(cfg: Config) -> Result<(), Box<dyn std::error::Error>> {
             .as_path(),
     )
     .map_err(|e| format!("open db: {e}"))?;
-    let app = Arc::new(App {
-        db: std::sync::Mutex::new(db),
-        data_dir: std::path::PathBuf::from(&cfg.data_dir),
-        current_user_id: praeludium::db::SEEDED_USER_ID,
-    });
-    // Authentication is enforced by the reverse proxy in front of
-    // praeludium: the app itself serves everything, including
-    // /healthz, without auth.
+    let app = Arc::new(App::new(db, std::path::PathBuf::from(&cfg.data_dir)));
+    // Authentication lives in the application: domain routes
+    // require a session, /healthz stays public for probes.
     let healthz = axum::Router::new().route(
         "/healthz",
         axum::routing::any(|method: axum::http::Method| async move {
@@ -93,7 +88,11 @@ async fn run(cfg: Config) -> Result<(), Box<dyn std::error::Error>> {
         "praeludium in ascolto su :{} (dati in {})",
         cfg.port, cfg.data_dir
     );
-    axum::serve(listener, routes).await?;
+    axum::serve(
+        listener,
+        routes.into_make_service_with_connect_info::<std::net::SocketAddr>(),
+    )
+    .await?;
     Ok(())
 }
 

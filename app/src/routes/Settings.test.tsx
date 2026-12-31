@@ -18,6 +18,9 @@ const state = vi.hoisted(() => ({
   settings: null as unknown,
   coeffs: vi.fn(),
   language: vi.fn(),
+  instruments: vi.fn(),
+  password: vi.fn(),
+  logout: vi.fn(),
 }));
 
 vi.mock("sonner", () => ({
@@ -30,8 +33,35 @@ vi.mock("@/client/@tanstack/react-query.gen", () => ({
     queryFn: async () => state.settings,
   }),
   getSettingsQueryKey: () => ["settings"],
+  getAuditionsQueryKey: () => ["auditions"],
+  getMeQueryKey: () => ["me"],
+  getInstrumentsOptions: () => ({
+    queryKey: ["instruments"],
+    queryFn: async () => [
+      { id: 1, name: "Cello" },
+      { id: 2, name: "Violin" },
+    ],
+  }),
   putSettingsMutation: () => ({ mutationFn: state.coeffs }),
   putLanguageMutation: () => ({ mutationFn: state.language }),
+  putProfileInstrumentsMutation: () => ({ mutationFn: state.instruments }),
+  postPasswordChangeMutation: () => ({ mutationFn: state.password }),
+}));
+
+vi.mock("@/lib/auth", () => ({
+  useAuth: () => ({
+    pending: false,
+    me: {
+      email: "user@example.com",
+      email_verified: true,
+      instruments: [{ id: 1, name: "Cello" }],
+      profile_complete: true,
+    },
+    emailEnabled: true,
+    registrationsEnabled: true,
+    markRegistrationsClosed: vi.fn(),
+    logout: state.logout,
+  }),
 }));
 
 function settingsData(overrides: Partial<SettingsData> = {}): SettingsData {
@@ -164,6 +194,16 @@ beforeEach(() => {
     state.settings = data;
     return data;
   });
+  state.instruments.mockImplementation(async () => ({
+    email: "user@example.com",
+    email_verified: true,
+    instruments: [
+      { id: 1, name: "Cello" },
+      { id: 2, name: "Violin" },
+    ],
+    profile_complete: true,
+  }));
+  state.password.mockImplementation(async () => ({ message: "ok" }));
   state.language.mockImplementation(async () => {
     const data = settingsData({ language: "it", languageChoice: "it" });
     state.settings = data;
@@ -231,5 +271,91 @@ describe("audition priorities", () => {
     expect(
       container.querySelector('[aria-label="Confidence 50%"]'),
     ).not.toBeNull();
+  });
+});
+
+describe("account section", () => {
+  it("shows the account email and logs out", async () => {
+    await render();
+    expect(container.textContent).toContain("user@example.com");
+    const button = [...container.querySelectorAll("button")].find(
+      (el) => el.textContent === "Log out",
+    );
+    await act(async () => button?.click());
+    expect(state.logout).toHaveBeenCalled();
+  });
+
+  it("saves instruments prefilled from me and toasts", async () => {
+    await render();
+    await until(
+      () => container.querySelectorAll('input[type="checkbox"]').length === 2,
+    );
+    const boxes = [
+      ...container.querySelectorAll<HTMLInputElement>('input[type="checkbox"]'),
+    ];
+    expect(boxes.map((box) => box.checked)).toEqual([true, false]);
+    await act(async () => boxes[1].click());
+    const form = boxes[0].closest("form");
+    await act(async () => {
+      form?.dispatchEvent(
+        new Event("submit", { bubbles: true, cancelable: true }),
+      );
+    });
+    await until(() => vi.mocked(toast.success).mock.calls.length > 0);
+    expect(state.instruments.mock.calls[0][0]).toEqual({
+      body: { instrument_ids: [1, 2] },
+    });
+    expect(toast.success).toHaveBeenCalledWith("Instruments saved.");
+  });
+
+  it("keeps at least one instrument selected", async () => {
+    await render();
+    await until(
+      () => container.querySelectorAll('input[type="checkbox"]').length === 2,
+    );
+    const boxes = [
+      ...container.querySelectorAll<HTMLInputElement>('input[type="checkbox"]'),
+    ];
+    await act(async () => boxes[0].click());
+    expect(container.textContent).toContain("Select at least one instrument.");
+    const submitButton = boxes[0]
+      .closest("form")
+      ?.querySelector<HTMLButtonElement>('button[type="submit"]');
+    expect(submitButton?.disabled).toBe(true);
+  });
+
+  it("changes the password and toasts", async () => {
+    await render();
+    await setValue("settings-current-password", "old-password-1");
+    await setValue("settings-new-password", "new-password-1");
+    await submit("settings-new-password");
+    await until(() => vi.mocked(toast.success).mock.calls.length > 0);
+    expect(state.password.mock.calls[0][0]).toEqual({
+      body: {
+        current_password: "old-password-1",
+        new_password: "new-password-1",
+      },
+    });
+    expect(toast.success).toHaveBeenCalledWith("Password changed.");
+  });
+
+  it("toasts the error and keeps fields on wrong current password", async () => {
+    state.password.mockRejectedValue({
+      code: "invalid_credentials",
+      messageKey: "err.invalid_credentials",
+      message: "invalid email or password",
+    });
+    await render();
+    await setValue("settings-current-password", "wrong-password");
+    await setValue("settings-new-password", "new-password-1");
+    await submit("settings-new-password");
+    await until(() => vi.mocked(toast.error).mock.calls.length > 0);
+    expect(toast.success).not.toHaveBeenCalled();
+    expect(field<HTMLInputElement>("settings-current-password").value).toBe(
+      "wrong-password",
+    );
+    expect(field<HTMLInputElement>("settings-new-password").value).toBe(
+      "new-password-1",
+    );
   });
 });

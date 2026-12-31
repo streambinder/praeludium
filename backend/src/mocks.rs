@@ -69,13 +69,13 @@ pub struct MockItem {
 }
 
 impl App {
-    pub fn mock_by_id(&self, id: i64) -> Result<Mock> {
+    pub fn mock_by_id(&self, user_id: i64, id: i64) -> Result<Mock> {
         let (mut mock, items) = {
             let db = self.db.lock().unwrap_or_else(|p| p.into_inner());
             let mut m = db.query_row(
                 "SELECT m.id, m.audition_id, m.round_id, COALESCE(rd.name, ''), m.date, m.record_take
-				FROM mocks m LEFT JOIN audition_rounds rd ON rd.id = m.round_id WHERE m.id=?",
-                params![id],
+				FROM mocks m LEFT JOIN audition_rounds rd ON rd.id = m.round_id WHERE m.id=? AND m.user_id=?",
+                params![id, user_id],
                 |row| {
                     Ok(Mock {
                         id: row.get(0)?,
@@ -149,18 +149,18 @@ impl App {
     }
 
     /// List the mocks of one audition, newest first.
-    pub fn audition_mocks(&self, audition_id: i64) -> Result<Vec<Mock>> {
+    pub fn audition_mocks(&self, user_id: i64, audition_id: i64) -> Result<Vec<Mock>> {
         let ids = {
             let db = self.db.lock().unwrap_or_else(|p| p.into_inner());
             let mut stmt =
-                db.prepare("SELECT id FROM mocks WHERE audition_id=? ORDER BY date DESC, id DESC")?;
+                db.prepare("SELECT id FROM mocks WHERE user_id=? AND audition_id=? ORDER BY date DESC, id DESC")?;
 
-            stmt.query_map(params![audition_id], |row| row.get::<_, i64>(0))?
+            stmt.query_map(params![user_id, audition_id], |row| row.get::<_, i64>(0))?
                 .collect::<Result<Vec<_>>>()?
         };
         let mut out = Vec::with_capacity(ids.len());
         for id in ids {
-            out.push(self.mock_by_id(id)?);
+            out.push(self.mock_by_id(user_id, id)?);
         }
         Ok(out)
     }
@@ -174,6 +174,7 @@ impl App {
     /// unclustered pieces always stay.
     pub fn mock_pool(
         &self,
+        user_id: i64,
         audition_id: i64,
         round_id: Option<i64>,
         best_only: bool,
@@ -204,7 +205,7 @@ impl App {
         }
         let in_pool: std::collections::HashSet<i64> = pool.into_iter().collect();
         let pieces: Vec<crate::db::Piece> = self
-            .list_pieces(audition_id, "", "")?
+            .list_pieces(user_id, audition_id, "", "")?
             .into_iter()
             .filter(|p| in_pool.contains(&p.id))
             .collect();
@@ -213,13 +214,13 @@ impl App {
         let mut scores: std::collections::HashMap<i64, f64> = std::collections::HashMap::new();
         for p in &pieces {
             let scope = self.link_segment_ids(p.id, audition_id)?;
-            let mut sessions = self.prep_sessions(p.id)?;
+            let mut sessions = self.prep_sessions(user_id, p.id)?;
             if !scope.is_empty() {
                 sessions.retain(|s| crate::segments::counts(s.segment_id, &scope));
             }
             let observations = crate::prepmap::merge_mock_observations(
                 &sessions,
-                &self.mock_observations(p.id, Some(audition_id))?,
+                &self.mock_observations(user_id, p.id, Some(audition_id))?,
             );
             let (score, _, _, _) = crate::prepmap::prep_score(p.difficulty, &observations, today);
             scores.insert(p.id, score);
@@ -239,6 +240,7 @@ impl App {
     /// audition, only the mocks of that audition count.
     pub fn mock_observations(
         &self,
+        user_id: i64,
         piece_id: i64,
         audition_id: Option<i64>,
     ) -> Result<Vec<crate::prepmap::PrepSession>> {
@@ -246,20 +248,23 @@ impl App {
         let mut stmt = db.prepare(
             "SELECT m.date, mi.confidence FROM mock_items mi
 			JOIN mocks m ON m.id = mi.mock_id
-			WHERE mi.piece_id=? AND mi.confidence > 0
+			WHERE m.user_id=? AND mi.piece_id=? AND mi.confidence > 0
 			AND (? IS NULL OR m.audition_id = ?)
 			ORDER BY m.date DESC, mi.id DESC",
         )?;
         let rows = stmt
-            .query_map(params![piece_id, audition_id, audition_id], |row| {
-                Ok(crate::prepmap::PrepSession {
-                    date: row.get(0)?,
-                    minutes: 0,
-                    confidence: row.get(1)?,
-                    segment_id: None,
-                    note: crate::prepmap::MOCK_NOTE.to_string(),
-                })
-            })?
+            .query_map(
+                params![user_id, piece_id, audition_id, audition_id],
+                |row| {
+                    Ok(crate::prepmap::PrepSession {
+                        date: row.get(0)?,
+                        minutes: 0,
+                        confidence: row.get(1)?,
+                        segment_id: None,
+                        note: crate::prepmap::MOCK_NOTE.to_string(),
+                    })
+                },
+            )?
             .collect::<Result<Vec<_>>>()?;
         Ok(rows)
     }
@@ -275,14 +280,15 @@ pub fn stamp_mock_means(mocks: &mut [Mock], lang: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::db::open_memory;
-    use std::sync::Mutex;
+
+    /// The fixture user id in a fresh test database.
+    const UID: i64 = 1;
 
     fn test_app() -> (App, i64, i64, i64) {
-        let app = App {
-            db: Mutex::new(open_memory().unwrap()),
-            data_dir: std::path::PathBuf::from("/tmp"),
-            current_user_id: crate::db::SEEDED_USER_ID,
+        let app = {
+            let app = crate::test_support::test_app();
+            crate::test_support::fixture(&app);
+            app
         };
         let db = app.db.lock().unwrap();
         db.execute(
@@ -321,12 +327,12 @@ mod tests {
     #[test]
     fn pool_and_mock_round_trip() {
         let (app, aid, p1, p2) = test_app();
-        let pool = app.mock_pool(aid, None, false).unwrap();
+        let pool = app.mock_pool(UID, aid, None, false).unwrap();
         assert_eq!(pool.len(), 2);
         {
             let db = app.db.lock().unwrap();
             db.execute(
-                "INSERT INTO mocks(audition_id, date, record_take) VALUES(?, '2026-10-14', 1)",
+                "INSERT INTO mocks(user_id, audition_id, date, record_take) VALUES(1, ?, '2026-10-14', 1)",
                 [aid],
             )
             .unwrap();
@@ -337,13 +343,13 @@ mod tests {
             )
             .unwrap();
         }
-        let mock = app.mock_by_id(1).unwrap();
+        let mock = app.mock_by_id(UID, 1).unwrap();
         assert!(mock.record_take);
         assert_eq!(mock.items.len(), 2);
         assert_eq!(mock.items[0].title, "Haydn — Concerto");
         assert_eq!(mock.rated, 1);
         assert!((mock.mean - 4.0).abs() < f64::EPSILON);
-        let mocks = app.audition_mocks(aid).unwrap();
+        let mocks = app.audition_mocks(UID, aid).unwrap();
         assert_eq!(mocks.len(), 1);
     }
 
@@ -353,7 +359,7 @@ mod tests {
         {
             let db = app.db.lock().unwrap();
             db.execute(
-                "INSERT INTO mocks(audition_id, date, record_take) VALUES(?, '2026-10-14', 0)",
+                "INSERT INTO mocks(user_id, audition_id, date, record_take) VALUES(1, ?, '2026-10-14', 0)",
                 [aid],
             )
             .unwrap();
@@ -370,15 +376,19 @@ mod tests {
             )
             .unwrap();
         }
-        let mock = app.mock_by_id(1).unwrap();
+        let mock = app.mock_by_id(UID, 1).unwrap();
         assert_eq!(mock.rated, 1);
         assert_eq!(mock.skipped, 1);
         assert!((mock.mean - 4.0).abs() < f64::EPSILON);
         assert!(mock.items[0].skipped);
         assert_eq!(mock.items[0].note, "", "the marker is not a note");
         assert!(!mock.items[1].skipped);
-        assert!(app.mock_observations(p1, Some(aid)).unwrap().is_empty());
-        assert_eq!(app.mock_observations(p2, Some(aid)).unwrap().len(), 1);
+        assert!(
+            app.mock_observations(UID, p1, Some(aid))
+                .unwrap()
+                .is_empty()
+        );
+        assert_eq!(app.mock_observations(UID, p2, Some(aid)).unwrap().len(), 1);
     }
 
     #[test]
@@ -423,25 +433,25 @@ mod tests {
             }
             let today = crate::db::today_str();
             db.execute(
-                "INSERT INTO sessions(date, piece_id, minutes, confidence) VALUES(?, ?, 180, 5)",
+                "INSERT INTO sessions(user_id, date, piece_id, minutes, confidence) VALUES(1, ?, ?, 180, 5)",
                 rusqlite::params![today, strong],
             )
             .unwrap();
             db.execute(
-                "INSERT INTO sessions(date, piece_id, minutes, confidence) VALUES(?, ?, 10, 1)",
+                "INSERT INTO sessions(user_id, date, piece_id, minutes, confidence) VALUES(1, ?, ?, 10, 1)",
                 rusqlite::params![today, weak],
             )
             .unwrap();
             (weak, strong, tied_a, tied_b, round_id)
         };
-        let mut pool = app.mock_pool(aid, None, true).unwrap();
+        let mut pool = app.mock_pool(UID, aid, None, true).unwrap();
         pool.sort_unstable();
         let mut want = vec![mandatory, _p2, strong, tied_a];
         want.sort_unstable();
         assert_eq!(pool, want, "best member wins, a tie keeps the first");
         assert!(!pool.contains(&weak));
         assert!(!pool.contains(&tied_b));
-        let all = app.mock_pool(aid, None, false).unwrap();
+        let all = app.mock_pool(UID, aid, None, false).unwrap();
         assert_eq!(all.len(), 6, "every member without best_only");
         // A round the strong member does not belong to: the weak
         // member is the best of the remaining cluster.
@@ -454,17 +464,17 @@ mod tests {
             .unwrap();
             db.last_insert_rowid()
         };
-        let pool = app.mock_pool(aid, Some(other_round), true).unwrap();
+        let pool = app.mock_pool(UID, aid, Some(other_round), true).unwrap();
         assert!(pool.contains(&weak));
         assert!(!pool.contains(&strong));
-        let pool = app.mock_pool(aid, Some(round_id), true).unwrap();
+        let pool = app.mock_pool(UID, aid, Some(round_id), true).unwrap();
         assert!(pool.contains(&strong));
         assert!(!pool.contains(&weak));
         // The optional flag stamps from the link of this audition.
         {
             let db = app.db.lock().unwrap();
             db.execute(
-                "INSERT INTO mocks(audition_id, date, record_take) VALUES(?, '2026-10-14', 0)",
+                "INSERT INTO mocks(user_id, audition_id, date, record_take) VALUES(1, ?, '2026-10-14', 0)",
                 [aid],
             )
             .unwrap();
@@ -474,7 +484,7 @@ mod tests {
             )
             .unwrap();
         }
-        let mock = app.mock_by_id(1).unwrap();
+        let mock = app.mock_by_id(UID, 1).unwrap();
         assert!(!mock.items[0].optional);
         assert!(mock.items[1].optional);
     }
