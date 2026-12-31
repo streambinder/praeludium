@@ -15,9 +15,35 @@ const listeners = new Set<() => void>();
 let active: ActiveTimer | null = null;
 let bellCtx: AudioContext | null = null;
 let wakeSentinel: WakeLockSentinel | null = null;
+let timerUser: string | null = null;
+
+/** Scope timer storage to the signed-in user (FR-044). */
+export function setTimerUser(email: string | null): void {
+  if (timerUser === email) return;
+  timerUser = email;
+  active = null;
+  notify();
+}
 
 export function timerKey(day: string, pieceId: number): string {
-  return `praeludium-timer-${day}-${pieceId}`;
+  return `praeludium-timer-${timerUser ?? "anonymous"}-${day}-${pieceId}`;
+}
+
+/** Remove every timer entry of one user; logout calls this. */
+export function clearUserTimers(email: string): void {
+  const prefix = `praeludium-timer-${email}-`;
+  try {
+    const keys: string[] = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const key = localStorage.key(i);
+      if (key?.startsWith(prefix)) keys.push(key);
+    }
+    for (const key of keys) localStorage.removeItem(key);
+  } catch {
+    // Nothing to clear.
+  }
+  if (timerUser === email) active = null;
+  notify();
 }
 
 export function loadTimer(day: string, pieceId: number): TimerState {

@@ -271,26 +271,38 @@ pub fn path_id(raw: &str) -> Option<i64> {
 }
 
 impl App {
-    pub fn piece_or_err(&self, lang: &str, raw_id: &str) -> OpResult<Piece> {
+    pub fn piece_or_err(&self, user_id: i64, lang: &str, raw_id: &str) -> OpResult<Piece> {
         let Some(id) = path_id(raw_id) else {
             return Err(OpError::not_found(lang));
         };
-        self.get_piece(id).map_err(|_| OpError::not_found(lang))
+        self.get_piece(user_id, id)
+            .map_err(|_| OpError::not_found(lang))
     }
 
-    pub fn audition_or_err(&self, lang: &str, raw_id: &str, today: &str) -> OpResult<Audition> {
+    pub fn audition_or_err(
+        &self,
+        user_id: i64,
+        lang: &str,
+        raw_id: &str,
+        today: &str,
+    ) -> OpResult<Audition> {
         let mut audition = self
-            .audition_or_404(raw_id, today)
+            .audition_or_404(user_id, raw_id, today)
             .map_err(|_| OpError::not_found(lang))?;
         // The standard card shows the preparation dot on
         // every surface that loads an audition this way.
-        self.stamp_audition_prep(std::slice::from_mut(&mut audition))
+        self.stamp_audition_prep(user_id, std::slice::from_mut(&mut audition))
             .map_err(|e| OpError::internal(&e))?;
         Ok(audition)
     }
 
     /// Load the audition named by the URL path.
-    pub fn audition_or_404(&self, raw_id: &str, today: &str) -> Result<Audition, Response> {
+    pub fn audition_or_404(
+        &self,
+        user_id: i64,
+        raw_id: &str,
+        today: &str,
+    ) -> Result<Audition, Response> {
         let Some(id) = path_id(raw_id) else {
             return Err(not_found());
         };
@@ -306,7 +318,7 @@ impl App {
 			LEFT JOIN roles o ON o.id = a.obligation_role_id
 			LEFT JOIN enrollments e ON e.user_id = ?2 AND e.audition_id = a.id
 			WHERE a.id = ?1",
-            params![id, self.current_user_id, today],
+            params![id, user_id, today],
             crate::db::scan_audition,
         )
         .map_err(|_| not_found())
@@ -314,14 +326,14 @@ impl App {
 
     /// The pieces that already carry a valuation: real study time,
     /// a rated confidence, or a baseline declaration.
-    pub fn valued_piece_ids(&self) -> DbResult<HashSet<i64>> {
+    pub fn valued_piece_ids(&self, user_id: i64) -> DbResult<HashSet<i64>> {
         let db = self.db.lock().unwrap_or_else(|p| p.into_inner());
         let mut stmt = db.prepare(
             "SELECT DISTINCT piece_id FROM sessions
-			WHERE minutes>0 OR confidence>0 OR note='baseline'",
+			WHERE user_id=? AND (minutes>0 OR confidence>0 OR note='baseline')",
         )?;
         let rows = stmt
-            .query_map([], |row| row.get::<_, i64>(0))?
+            .query_map(params![user_id], |row| row.get::<_, i64>(0))?
             .collect::<DbResult<HashSet<i64>>>()?;
         Ok(rows)
     }
@@ -516,6 +528,7 @@ impl App {
     /// the piece is skipped today.
     pub fn score_piece(
         &self,
+        user_id: i64,
         p: &Piece,
         today: &str,
         coeffs: Coeffs,
@@ -525,15 +538,15 @@ impl App {
         if upcoming.is_empty() {
             return Ok(None);
         }
-        let mark = self.today_mark(p.id, today)?;
+        let mark = self.today_mark(user_id, p.id, today)?;
         if mark.skipped && !ignore_skip {
             return Ok(None);
         }
-        let (mut conf, rated) = self.latest_confidence(p.id)?;
+        let (mut conf, rated) = self.latest_confidence(user_id, p.id)?;
         if !rated {
             conf = 2.5;
         }
-        let since_opt = self.days_since_practice(p.id, today)?;
+        let since_opt = self.days_since_practice(user_id, p.id, today)?;
         let since_never = since_opt.is_none();
         let since = since_opt.unwrap_or(30);
         let br = compute_score(
@@ -580,6 +593,7 @@ impl App {
     /// left out: the plan covers them through their pool card.
     pub fn score_piece_scopes(
         &self,
+        user_id: i64,
         p: &Piece,
         today: &str,
         coeffs: Coeffs,
@@ -596,7 +610,7 @@ impl App {
         if upcoming.is_empty() {
             return Ok(Vec::new());
         }
-        let mark = self.today_mark(p.id, today)?;
+        let mark = self.today_mark(user_id, p.id, today)?;
         if mark.skipped {
             return Ok(Vec::new());
         }
@@ -608,7 +622,7 @@ impl App {
                 None => groups.push((scope, vec![c.clone()])),
             }
         }
-        let sessions = self.prep_sessions(p.id)?;
+        let sessions = self.prep_sessions(user_id, p.id)?;
         let segs_by_id: HashMap<i64, crate::db::Segment> = self
             .segments_for_piece(p.id)?
             .into_iter()
@@ -632,7 +646,7 @@ impl App {
                 .collect();
             let mut mock_obs = Vec::new();
             for c in &auds {
-                mock_obs.extend(self.mock_observations(p.id, Some(c.id))?);
+                mock_obs.extend(self.mock_observations(user_id, p.id, Some(c.id))?);
             }
             let observations = crate::prepmap::merge_mock_observations(&scoped, &mock_obs);
             let (mut conf, mut rated) = (2.5f64, false);
@@ -706,7 +720,12 @@ impl App {
     /// other audition requires it mandatorily and it carries
     /// no skip marker for today. Members that fail either test
     /// keep their normal single items.
-    pub fn plan_pools(&self, pieces: &[Piece], today: &str) -> DbResult<Vec<PoolPlan>> {
+    pub fn plan_pools(
+        &self,
+        user_id: i64,
+        pieces: &[Piece],
+        today: &str,
+    ) -> DbResult<Vec<PoolPlan>> {
         type PoolGroup = ((i64, String), Audition, Vec<Piece>);
         let mut groups: Vec<PoolGroup> = Vec::new();
         for p in pieces {
@@ -736,7 +755,7 @@ impl App {
                 if mandatory_elsewhere {
                     continue;
                 }
-                if self.today_mark(m.id, today)?.skipped {
+                if self.today_mark(user_id, m.id, today)?.skipped {
                     continue;
                 }
                 eligible.push(m);
@@ -759,7 +778,13 @@ impl App {
     /// sessions that count toward each member's link scope;
     /// difficulty is the highest member difficulty. The card
     /// piece is the first member, with the pooled difficulty.
-    pub fn score_pool(&self, pool: &PoolPlan, today: &str, coeffs: Coeffs) -> DbResult<PlanItem> {
+    pub fn score_pool(
+        &self,
+        user_id: i64,
+        pool: &PoolPlan,
+        today: &str,
+        coeffs: Coeffs,
+    ) -> DbResult<PlanItem> {
         let days = days_between(today, &pool.audition.date)?;
         let mut difficulty = 1i64;
         let mut conf = 2.5f64;
@@ -778,13 +803,13 @@ impl App {
                 }
             }
             let scoped: Vec<crate::prepmap::PrepSession> = self
-                .prep_sessions(m.id)?
+                .prep_sessions(user_id, m.id)?
                 .into_iter()
                 .filter(|s| crate::segments::counts(s.segment_id, &scope))
                 .collect();
             let observations = crate::prepmap::merge_mock_observations(
                 &scoped,
-                &self.mock_observations(m.id, Some(pool.audition.id))?,
+                &self.mock_observations(user_id, m.id, Some(pool.audition.id))?,
             );
             for s in &observations {
                 if (s.confidence > 0 || s.note == "baseline")
@@ -857,10 +882,10 @@ impl App {
         })
     }
 
-    pub fn build_plan(&self, today: &str) -> DbResult<Vec<PlanItem>> {
-        let coeffs = self.get_coeffs()?;
-        let pieces = self.list_pieces(0, "", "")?;
-        let pools = self.plan_pools(&pieces, today)?;
+    pub fn build_plan(&self, user_id: i64, today: &str) -> DbResult<Vec<PlanItem>> {
+        let coeffs = self.get_coeffs(user_id)?;
+        let pieces = self.list_pieces(user_id, 0, "", "")?;
+        let pools = self.plan_pools(user_id, &pieces, today)?;
         let mut excluded: HashMap<i64, Vec<(i64, String)>> = HashMap::new();
         for pool in &pools {
             for m in &pool.members {
@@ -871,10 +896,10 @@ impl App {
         for p in &pieces {
             let none: Vec<(i64, String)> = Vec::new();
             let excl = excluded.get(&p.id).unwrap_or(&none);
-            items.extend(self.score_piece_scopes(p, today, coeffs, excl)?);
+            items.extend(self.score_piece_scopes(user_id, p, today, coeffs, excl)?);
         }
         for pool in &pools {
-            items.push(self.score_pool(pool, today, coeffs)?);
+            items.push(self.score_pool(user_id, pool, today, coeffs)?);
         }
         sort_plan_items(&mut items);
         Ok(items)
@@ -885,16 +910,17 @@ impl App {
     /// at its best member.
     pub fn audition_readiness(
         &self,
+        user_id: i64,
         today: &str,
         pieces: &[Piece],
         lang: &str,
     ) -> DbResult<Vec<ReadinessRow>> {
-        let tiles = self.prep_tiles(today, PREP_BIAS_DESKTOP, lang)?;
+        let tiles = self.prep_tiles(user_id, today, PREP_BIAS_DESKTOP, lang)?;
         let mut prep: HashMap<i64, f64> = HashMap::new();
         for t in &tiles {
             prep.insert(t.piece_id, t.prep);
         }
-        let auditions = self.list_auditions(today)?;
+        let auditions = self.list_auditions(user_id, today)?;
         let mut out = Vec::new();
         for c in &auditions {
             if c.date.as_str() < today || !c.enrolled {
@@ -974,9 +1000,9 @@ pub struct PlanForecaster {
 }
 
 impl App {
-    pub fn new_plan_forecaster(&self, today: &str) -> DbResult<PlanForecaster> {
-        let coeffs = self.get_coeffs()?;
-        let pieces = self.list_pieces(0, "", "")?;
+    pub fn new_plan_forecaster(&self, user_id: i64, today: &str) -> DbResult<PlanForecaster> {
+        let coeffs = self.get_coeffs(user_id)?;
+        let pieces = self.list_pieces(user_id, 0, "", "")?;
         let mut f = PlanForecaster {
             coeffs,
             inputs: Vec::new(),
@@ -987,11 +1013,11 @@ impl App {
             if upcoming.is_empty() {
                 continue;
             }
-            let (mut conf, rated) = self.latest_confidence(p.id)?;
+            let (mut conf, rated) = self.latest_confidence(user_id, p.id)?;
             if !rated {
                 conf = 2.5;
             }
-            let last = self.last_practice_date(p.id)?;
+            let last = self.last_practice_date(user_id, p.id)?;
             f.inputs.push(ForecastInput {
                 id: p.id,
                 auditions: upcoming,
@@ -1205,6 +1231,7 @@ impl App {
     /// piece: add time later in the day and it is back.
     pub fn auto_skip_overflow(
         &self,
+        user_id: i64,
         mut items: Vec<PlanItem>,
         remaining: i64,
         grace: i64,
@@ -1231,11 +1258,11 @@ impl App {
             for pid in victim_ids {
                 let db = self.db.lock().unwrap_or_else(|p| p.into_inner());
                 db.execute(
-                    "INSERT INTO sessions(date, piece_id, minutes, confidence, note)
-					SELECT ?,?,0,0,'auto-skipped'
+                    "INSERT INTO sessions(user_id, date, piece_id, minutes, confidence, note)
+					SELECT ?,?,?,0,0,'auto-skipped'
 					WHERE NOT EXISTS (SELECT 1 FROM sessions
-						WHERE date=? AND piece_id=? AND note='auto-skipped')",
-                    params![today, pid, today, pid],
+						WHERE user_id=? AND date=? AND piece_id=? AND note='auto-skipped')",
+                    params![user_id, today, pid, user_id, today, pid],
                 )?;
             }
             eprintln!(
@@ -1253,12 +1280,13 @@ impl App {
     /// what overflows, and mark the day as budget-less otherwise.
     pub fn fill_today_plan(
         &self,
+        user_id: i64,
         data: &mut TodayData,
         avail: &[Availability],
         today: &str,
     ) -> DbResult<()> {
         if data.baseline.is_empty() && data.has_availability && data.budget > 0 {
-            let mut items = self.build_plan(today)?;
+            let mut items = self.build_plan(user_id, today)?;
             let scores: Vec<f64> = items.iter().map(|it| it.score).collect();
             // The plan is sized on the availability still usable
             // from now, not on the whole day budget: minutes
@@ -1279,7 +1307,8 @@ impl App {
                 item.minutes = mins[i];
             }
             if remaining > 0 {
-                items = self.auto_skip_overflow(items, remaining, AUTO_SKIP_GRACE_MIN, today)?;
+                items =
+                    self.auto_skip_overflow(user_id, items, remaining, AUTO_SKIP_GRACE_MIN, today)?;
             }
             for it in &items {
                 if it.practiced {
@@ -1298,7 +1327,7 @@ impl App {
     /// Stamp preparation levels on the plan pieces and the
     /// baseline pieces of the home page, and mirror the levels
     /// onto the audition chips of the plan items.
-    pub fn stamp_today_levels(&self, data: &mut TodayData) -> DbResult<()> {
+    pub fn stamp_today_levels(&self, user_id: i64, data: &mut TodayData) -> DbResult<()> {
         let mut tmp: Vec<Piece> = Vec::new();
         for it in &data.items {
             tmp.push(it.piece.clone());
@@ -1310,7 +1339,7 @@ impl App {
             tmp.push(e.p.clone());
         }
         tmp.extend(data.baseline.iter().cloned());
-        self.stamp_prep_levels(&mut tmp)?;
+        self.stamp_prep_levels(user_id, &mut tmp)?;
         let mut k = 0;
         for i in 0..data.items.len() {
             let stamped = tmp[k].clone();
@@ -1356,7 +1385,7 @@ impl App {
             members.extend(it.pool.iter().cloned());
         }
         if !members.is_empty() {
-            self.stamp_prep_levels(&mut members)?;
+            self.stamp_prep_levels(user_id, &mut members)?;
             for it in data.items.iter_mut().chain(data.ranked.iter_mut()) {
                 for m in &mut it.pool {
                     if let Some(stamped) = members.iter().find(|s| s.id == m.id) {
@@ -1381,6 +1410,7 @@ impl App {
     /// the sections that follow.
     pub fn today_extra_done(
         &self,
+        user_id: i64,
         data: &mut TodayData,
         pieces: &[Piece],
         today: &str,
@@ -1398,11 +1428,11 @@ impl App {
             let db = self.db.lock().unwrap_or_else(|p| p.into_inner());
             let mut stmt = db.prepare(
                 "SELECT piece_id, COALESCE(SUM(minutes), 0)
-				FROM sessions WHERE date = ? AND minutes > 0
+				FROM sessions WHERE user_id = ? AND date = ? AND minutes > 0
 				GROUP BY piece_id ORDER BY piece_id",
             )?;
 
-            stmt.query_map(params![today], |row| {
+            stmt.query_map(params![user_id, today], |row| {
                 Ok((row.get::<_, i64>(0)?, row.get::<_, i64>(1)?))
             })?
             .collect::<DbResult<Vec<_>>>()?
@@ -1425,16 +1455,20 @@ impl App {
     /// plan-generated auto skips, false for explicit ones; an
     /// explicit skip wins over the plan's marker for the same
     /// piece) and the marker session ids behind the card.
-    pub fn skip_markers_today(&self, today: &str) -> DbResult<HashMap<i64, (bool, Vec<i64>)>> {
+    pub fn skip_markers_today(
+        &self,
+        user_id: i64,
+        today: &str,
+    ) -> DbResult<HashMap<i64, (bool, Vec<i64>)>> {
         let rows = {
             let db = self.db.lock().unwrap_or_else(|p| p.into_inner());
             let mut stmt = db.prepare(
                 "SELECT id, piece_id, note FROM sessions
-				WHERE date = ? AND note IN ('skipped', 'postponed', 'auto-skipped')
+				WHERE user_id = ? AND date = ? AND note IN ('skipped', 'postponed', 'auto-skipped')
 				ORDER BY id",
             )?;
 
-            stmt.query_map(params![today], |row| {
+            stmt.query_map(params![user_id, today], |row| {
                 Ok((
                     row.get::<_, i64>(0)?,
                     row.get::<_, i64>(1)?,
@@ -1459,6 +1493,7 @@ impl App {
     /// time ran out, minus anything already shown today.
     pub fn today_skipped(
         &self,
+        user_id: i64,
         data: &mut TodayData,
         by_id: &HashMap<i64, Piece>,
         today: &str,
@@ -1470,7 +1505,7 @@ impl App {
         for e in &data.extra_done {
             shown.insert(e.p.id);
         }
-        let marks = self.skip_markers_today(today)?;
+        let marks = self.skip_markers_today(user_id, today)?;
         for (pid, (is_auto, session_ids)) in &marks {
             if shown.contains(pid) {
                 continue;
@@ -1485,7 +1520,7 @@ impl App {
         sort_skipped(&mut data.skipped);
         if !data.skipped.is_empty() {
             let mut tmp: Vec<Piece> = data.skipped.iter().map(|e| e.p.clone()).collect();
-            self.stamp_prep_levels(&mut tmp)?;
+            self.stamp_prep_levels(user_id, &mut tmp)?;
             for (i, e) in data.skipped.iter_mut().enumerate() {
                 e.p = tmp[i].clone();
             }
@@ -1572,9 +1607,9 @@ pub fn fill_baseline(data: &mut TodayData, pieces: &[Piece], valued: &HashSet<i6
 
 /// Assemble the today view data: plan, strip, baseline,
 /// availability, done and skipped cards, readiness.
-pub fn today_data(app: &App, lang: &str) -> OpResult<TodayData> {
+pub fn today_data(app: &App, user_id: i64, lang: &str) -> OpResult<TodayData> {
     let today = today_str();
-    let avail = match app.availability_for(&today) {
+    let avail = match app.availability_for(user_id, &today) {
         Ok(v) => v,
         Err(e) => return Err(OpError::internal(&e)),
     };
@@ -1596,8 +1631,8 @@ pub fn today_data(app: &App, lang: &str) -> OpResult<TodayData> {
     let logged = {
         let db = app.db.lock().unwrap_or_else(|p| p.into_inner());
         db.query_row(
-            "SELECT COALESCE(SUM(minutes), 0) FROM sessions WHERE date=?",
-            params![today],
+            "SELECT COALESCE(SUM(minutes), 0) FROM sessions WHERE user_id=? AND date=?",
+            params![user_id, today],
             |row| row.get::<_, i64>(0),
         )
     };
@@ -1609,22 +1644,22 @@ pub fn today_data(app: &App, lang: &str) -> OpResult<TodayData> {
         data.logged_pct = data.logged * 100 / data.budget;
         data.budget_pct = data.logged_pct.min(100);
     }
-    let pieces = match app.list_pieces(0, "", "") {
+    let pieces = match app.list_pieces(user_id, 0, "", "") {
         Ok(v) => v,
         Err(e) => return Err(OpError::internal(&e)),
     };
-    let valued = match app.valued_piece_ids() {
+    let valued = match app.valued_piece_ids(user_id) {
         Ok(v) => v,
         Err(e) => return Err(OpError::internal(&e)),
     };
     fill_baseline(&mut data, &pieces, &valued);
-    if let Err(e) = app.fill_today_plan(&mut data, &avail, &today) {
+    if let Err(e) = app.fill_today_plan(user_id, &mut data, &avail, &today) {
         return Err(OpError::internal(&e));
     }
     // The strip ranks every scored item, whether or not the
     // plan itself renders: it needs neither the baseline nor
     // the availability nor the budget.
-    match app.build_plan(&today) {
+    match app.build_plan(user_id, &today) {
         Ok(ranked) => data.ranked = ranked,
         Err(e) => return Err(OpError::internal(&e)),
     }
@@ -1641,18 +1676,18 @@ pub fn today_data(app: &App, lang: &str) -> OpResult<TodayData> {
     data.pieces = log_pieces;
     // Extra done cards are stamped below together with the plan
     // items, so they must exist before the levels are stamped.
-    let by_id = match app.today_extra_done(&mut data, &pieces, &today) {
+    let by_id = match app.today_extra_done(user_id, &mut data, &pieces, &today) {
         Ok(v) => v,
         Err(e) => return Err(OpError::internal(&e)),
     };
-    if let Err(e) = app.stamp_today_levels(&mut data) {
+    if let Err(e) = app.stamp_today_levels(user_id, &mut data) {
         return Err(OpError::internal(&e));
     }
-    if let Err(e) = app.today_skipped(&mut data, &by_id, &today) {
+    if let Err(e) = app.today_skipped(user_id, &mut data, &by_id, &today) {
         return Err(OpError::internal(&e));
     }
     data.plan_total = (data.items.len() + data.extra_done.len()) as i64;
-    match app.audition_readiness(&today, &pieces, lang) {
+    match app.audition_readiness(user_id, &today, &pieces, lang) {
         Ok(rows) => data.readiness = rows,
         Err(e) => return Err(OpError::internal(&e)),
     }
@@ -1675,7 +1710,7 @@ pub fn today_data(app: &App, lang: &str) -> OpResult<TodayData> {
     }
     // Today's rated mocks join the done section, with the
     // same entries the diary day shows.
-    data.mocks = match day_mocks(app, lang, &today) {
+    data.mocks = match day_mocks(app, user_id, lang, &today) {
         Ok(v) => v,
         Err(e) => return Err(OpError::internal(&e)),
     };
@@ -1686,6 +1721,7 @@ pub fn today_data(app: &App, lang: &str) -> OpResult<TodayData> {
 /// today; the times must parse and end after they start.
 pub fn add_availability(
     app: &App,
+    user_id: i64,
     lang: &str,
     date: &str,
     start: &str,
@@ -1714,9 +1750,9 @@ pub fn add_availability(
     let id = {
         let db = app.db.lock().unwrap_or_else(|p| p.into_inner());
         db.execute(
-            "INSERT INTO availability(date, start_min, end_min, label, kind)
-			VALUES(?,?,?,?,'free')",
-            params![date, start_min, end_min, label],
+            "INSERT INTO availability(user_id, date, start_min, end_min, label, kind)
+			VALUES(?,?,?,?,?,'free')",
+            params![user_id, date, start_min, end_min, label],
         )?;
         db.last_insert_rowid()
     };
@@ -1732,13 +1768,16 @@ pub fn add_availability(
 }
 
 /// Delete one availability window; true when a row went.
-pub fn delete_availability(app: &App, id: i64) -> OpResult<bool> {
+pub fn delete_availability(app: &App, user_id: i64, id: i64) -> OpResult<bool> {
     if id <= 0 {
         return Ok(false);
     }
     let changed = {
         let db = app.db.lock().unwrap_or_else(|p| p.into_inner());
-        db.execute("DELETE FROM availability WHERE id=?", params![id])?
+        db.execute(
+            "DELETE FROM availability WHERE id=? AND user_id=?",
+            params![id, user_id],
+        )?
     };
     if changed > 0 {
         eprintln!("event availability deleted id={id}");
@@ -1761,7 +1800,7 @@ pub struct SessionInput {
 /// Log one study session. A named segment counts only when
 /// it belongs to the piece; a BPM outside 1..=400 is dropped;
 /// logging real minutes clears any skip marker of that day.
-pub fn log_session(app: &App, lang: &str, input: &SessionInput) -> OpResult<Session> {
+pub fn log_session(app: &App, user_id: i64, lang: &str, input: &SessionInput) -> OpResult<Session> {
     let (piece_id, minutes, conf) = (input.piece_id, input.minutes, input.confidence);
     if piece_id <= 0 || minutes < 0 || !(1..=5).contains(&conf) {
         return Err(OpError::bad_request(
@@ -1805,9 +1844,9 @@ pub fn log_session(app: &App, lang: &str, input: &SessionInput) -> OpResult<Sess
     let saved_id = {
         let db = app.db.lock().unwrap_or_else(|p| p.into_inner());
         db.execute(
-            "INSERT INTO sessions(date, piece_id, minutes, confidence, note, bpm, segment_id)
-			VALUES(?,?,?,?,?,?,?)",
-            params![date, piece_id, minutes, conf, input.note, bpm, segment_id],
+            "INSERT INTO sessions(user_id, date, piece_id, minutes, confidence, note, bpm, segment_id)
+			VALUES(?,?,?,?,?,?,?,?)",
+            params![user_id, date, piece_id, minutes, conf, input.note, bpm, segment_id],
         )?;
         db.last_insert_rowid()
     };
@@ -1817,8 +1856,8 @@ pub fn log_session(app: &App, lang: &str, input: &SessionInput) -> OpResult<Sess
         let db = app.db.lock().unwrap_or_else(|p| p.into_inner());
         db.execute(
             "DELETE FROM sessions
-				WHERE date=? AND piece_id=? AND id<>? AND note IN ('skipped','postponed','auto-skipped')",
-            params![date, piece_id, saved_id],
+				WHERE user_id=? AND date=? AND piece_id=? AND id<>? AND note IN ('skipped','postponed','auto-skipped')",
+            params![user_id, date, piece_id, saved_id],
         )?;
     }
     eprintln!(
@@ -1838,7 +1877,13 @@ pub fn log_session(app: &App, lang: &str, input: &SessionInput) -> OpResult<Sess
 
 /// Mark one piece with a zero-minute note session for today,
 /// the skip marker shape.
-pub fn mark_session(app: &App, lang: &str, piece_id: i64, note: &str) -> OpResult<Session> {
+pub fn mark_session(
+    app: &App,
+    user_id: i64,
+    lang: &str,
+    piece_id: i64,
+    note: &str,
+) -> OpResult<Session> {
     if piece_id <= 0 {
         return Err(OpError::bad_request(
             lang,
@@ -1850,9 +1895,9 @@ pub fn mark_session(app: &App, lang: &str, piece_id: i64, note: &str) -> OpResul
     let id = {
         let db = app.db.lock().unwrap_or_else(|p| p.into_inner());
         db.execute(
-            "INSERT INTO sessions(date, piece_id, minutes, confidence, note)
-			VALUES(?,?,0,0,?)",
-            params![today, piece_id, note],
+            "INSERT INTO sessions(user_id, date, piece_id, minutes, confidence, note)
+			VALUES(?,?,?,0,0,?)",
+            params![user_id, today, piece_id, note],
         )?;
         db.last_insert_rowid()
     };
@@ -1872,13 +1917,16 @@ pub fn mark_session(app: &App, lang: &str, piece_id: i64, note: &str) -> OpResul
 /// Delete one session row; true when a row went. Every diary
 /// entry is a session row, a skip marker included, so this is
 /// the removal behind the diary day page.
-pub fn delete_session(app: &App, id: i64) -> OpResult<bool> {
+pub fn delete_session(app: &App, user_id: i64, id: i64) -> OpResult<bool> {
     if id <= 0 {
         return Ok(false);
     }
     let changed = {
         let db = app.db.lock().unwrap_or_else(|p| p.into_inner());
-        db.execute("DELETE FROM sessions WHERE id=?", params![id])?
+        db.execute(
+            "DELETE FROM sessions WHERE id=? AND user_id=?",
+            params![id, user_id],
+        )?
     };
     if changed > 0 {
         eprintln!("event session deleted id={id}");
@@ -1975,8 +2023,10 @@ fn clamp_page(requested: i64, total: i64, per_page: i64) -> (i64, i64) {
 }
 
 /// Assemble the pieces list view data for one filter set.
+#[allow(clippy::too_many_arguments)]
 pub fn pieces_data(
     app: &App,
+    user_id: i64,
     lang: &str,
     audition_id: i64,
     kind: String,
@@ -1984,7 +2034,7 @@ pub fn pieces_data(
     page_req: i64,
     query_raw: String,
 ) -> OpResult<PiecesData> {
-    let mut pieces = match app.list_pieces(audition_id, &kind, &search) {
+    let mut pieces = match app.list_pieces(user_id, audition_id, &kind, &search) {
         Ok(v) => v,
         Err(e) => return Err(OpError::internal(&e)),
     };
@@ -1993,7 +2043,7 @@ pub fn pieces_data(
     let start = ((page - 1) * PIECES_PER_PAGE) as usize;
     let end = (start + PIECES_PER_PAGE as usize).min(pieces.len());
     let mut pieces: Vec<Piece> = pieces.drain(start..end).collect();
-    if let Err(e) = app.stamp_prep_levels(&mut pieces) {
+    if let Err(e) = app.stamp_prep_levels(user_id, &mut pieces) {
         return Err(OpError::internal(&e));
     }
     let page_links: Vec<PageLink> = (1..=pages)
@@ -2013,7 +2063,7 @@ pub fn pieces_data(
     } else {
         String::new()
     };
-    let auditions = match app.list_auditions(&today_str()) {
+    let auditions = match app.list_auditions(user_id, &today_str()) {
         Ok(v) => v,
         Err(e) => return Err(OpError::internal(&e)),
     };
@@ -2053,24 +2103,25 @@ pub struct BaselineOutcome {
 /// carrying only its confidence, clamped to 0..=5.
 pub fn set_baseline(
     app: &App,
+    user_id: i64,
     lang: &str,
     raw_id: &str,
     confidence: i64,
 ) -> OpResult<BaselineOutcome> {
-    let p = app.piece_or_err(lang, raw_id)?;
+    let p = app.piece_or_err(user_id, lang, raw_id)?;
     let conf = confidence.clamp(0, 5);
     let today = today_str();
     {
         let db = app.db.lock().unwrap_or_else(|p| p.into_inner());
         db.execute(
-            "INSERT INTO sessions(date, piece_id, minutes, confidence, note)
-			VALUES(?,?,0,?,'baseline')",
-            params![today, p.id, conf],
+            "INSERT INTO sessions(user_id, date, piece_id, minutes, confidence, note)
+			VALUES(?,?,?,0,?,'baseline')",
+            params![user_id, today, p.id, conf],
         )?;
     }
     eprintln!("event piece baseline id={} confidence={conf}", p.id);
-    let pieces = app.list_pieces(0, "", "")?;
-    let valued = app.valued_piece_ids()?;
+    let pieces = app.list_pieces(user_id, 0, "", "")?;
+    let valued = app.valued_piece_ids(user_id)?;
     let mut data = TodayData::default();
     fill_baseline(&mut data, &pieces, &valued);
     Ok(BaselineOutcome {
@@ -2108,11 +2159,37 @@ pub struct AuditionsData {
 
 /// Assemble the auditions list view data, upcoming in
 /// priority order and past apart.
-pub fn auditions_data(app: &App, lang: &str) -> OpResult<AuditionsData> {
+pub fn auditions_data(app: &App, user_id: i64, lang: &str, all: bool) -> OpResult<AuditionsData> {
     let today = today_str();
-    let cs = match app.list_auditions(&today) {
+    let cs = match app.list_auditions(user_id, &today) {
         Ok(v) => v,
         Err(e) => return Err(OpError::internal(&e)),
+    };
+    // The default list filters by the user instruments. An
+    // enrolled audition of another instrument stays: it
+    // feeds the plan and must not vanish from the list.
+    // The explicit all view skips the filter.
+    let cs: Vec<Audition> = if all {
+        cs
+    } else {
+        let allowed: HashSet<i64> = {
+            let db = app.db.lock().unwrap_or_else(|p| p.into_inner());
+            let mut stmt = match db.prepare(
+                "SELECT a.id FROM auditions a
+                 WHERE a.instrument_id IN
+                    (SELECT instrument_id FROM user_instruments WHERE user_id = ?)
+                 OR EXISTS (SELECT 1 FROM enrollments e
+                    WHERE e.user_id = ? AND e.audition_id = a.id)",
+            ) {
+                Ok(stmt) => stmt,
+                Err(e) => return Err(OpError::internal(&e)),
+            };
+            match stmt.query_map(params![user_id, user_id], |row| row.get::<_, i64>(0)) {
+                Ok(rows) => rows.filter_map(Result::ok).collect(),
+                Err(e) => return Err(OpError::internal(&e)),
+            }
+        };
+        cs.into_iter().filter(|c| allowed.contains(&c.id)).collect()
     };
     let mut rows = Vec::new();
     for c in &cs {
@@ -2143,7 +2220,7 @@ pub fn auditions_data(app: &App, lang: &str) -> OpResult<AuditionsData> {
             audition: c.clone(),
         });
     }
-    let (levels, means) = match app.audition_prep_stats() {
+    let (levels, means) = match app.audition_prep_stats(user_id) {
         Ok(v) => v,
         Err(e) => return Err(OpError::internal(&e)),
     };
@@ -2187,9 +2264,9 @@ fn priority_weight(position: usize, _total: usize) -> i64 {
 /// its position and store it in the current user enrollment.
 /// Only enrolled upcoming auditions carry a priority. Past,
 /// unenrolled, and unknown ids are ignored.
-pub fn apply_audition_order(app: &App, order: &[i64], today: &str) -> DbResult<()> {
+pub fn apply_audition_order(app: &App, user_id: i64, order: &[i64], today: &str) -> DbResult<()> {
     let upcoming: Vec<i64> = app
-        .list_auditions(today)?
+        .list_auditions(user_id, today)?
         .into_iter()
         .filter(|c| !c.past && c.enrolled)
         .map(|c| c.id)
@@ -2210,34 +2287,36 @@ pub fn apply_audition_order(app: &App, order: &[i64], today: &str) -> DbResult<(
     for (position, id) in ordered.iter().enumerate() {
         db.execute(
             "UPDATE enrollments SET weight=? WHERE user_id=? AND audition_id=?",
-            params![priority_weight(position, total), app.current_user_id, id],
+            params![priority_weight(position, total), user_id, id],
         )?;
     }
     Ok(())
 }
 
-/// Set the enrollment of the current user in one audition:
+/// Set the enrollment of the session user in one audition:
 /// enroll inserts the enrollments row, unenroll deletes it.
 /// Setting the state it already holds is a no-op success.
-pub fn set_enrollment(app: &App, lang: &str, raw_id: &str, enrolled: bool) -> OpResult<Audition> {
-    let mut c = app.audition_or_err(lang, raw_id, &today_str())?;
+pub fn set_enrollment(
+    app: &App,
+    user_id: i64,
+    lang: &str,
+    raw_id: &str,
+    enrolled: bool,
+) -> OpResult<Audition> {
+    let mut c = app.audition_or_err(user_id, lang, raw_id, &today_str())?;
     if c.enrolled != enrolled {
         let db = app.db.lock().unwrap_or_else(|p| p.into_inner());
         if enrolled {
-            // A fresh database holds no users row; the toggle ensures
-            // it before the enrollment insert, which references it.
-            db.execute(
-                "INSERT OR IGNORE INTO users(id, name) VALUES(?, '')",
-                params![app.current_user_id],
-            )?;
+            // The session user row exists by construction:
+            // the toggle writes no users row.
             db.execute(
                 "INSERT INTO enrollments(user_id, audition_id) VALUES(?, ?)",
-                params![app.current_user_id, c.id],
+                params![user_id, c.id],
             )?;
         } else {
             db.execute(
                 "DELETE FROM enrollments WHERE user_id=? AND audition_id=?",
-                params![app.current_user_id, c.id],
+                params![user_id, c.id],
             )?;
         }
         eprintln!("event enrollment set audition={} enrolled={enrolled}", c.id);
@@ -2276,17 +2355,22 @@ pub struct AuditionDetailData {
 }
 
 /// Assemble the audition detail view data.
-pub fn audition_detail_data(app: &App, lang: &str, id: &str) -> OpResult<AuditionDetailData> {
-    let mut c = app.audition_or_err(lang, id, &today_str())?;
+pub fn audition_detail_data(
+    app: &App,
+    user_id: i64,
+    lang: &str,
+    id: &str,
+) -> OpResult<AuditionDetailData> {
+    let mut c = app.audition_or_err(user_id, lang, id, &today_str())?;
     let links = match app.audition_links(c.id) {
         Ok(v) => v,
         Err(e) => return Err(OpError::internal(&e)),
     };
-    let mut pieces = match app.list_pieces(c.id, "", "") {
+    let mut pieces = match app.list_pieces(user_id, c.id, "", "") {
         Ok(v) => v,
         Err(e) => return Err(OpError::internal(&e)),
     };
-    if let Err(e) = app.stamp_prep_levels(&mut pieces) {
+    if let Err(e) = app.stamp_prep_levels(user_id, &mut pieces) {
         return Err(OpError::internal(&e));
     }
     // Pool grouping for the piece list: optional links that
@@ -2330,7 +2414,7 @@ pub fn audition_detail_data(app: &App, lang: &str, id: &str) -> OpResult<Auditio
         grouped.push(p);
     }
     let pieces = grouped;
-    match app.audition_prep_stats() {
+    match app.audition_prep_stats(user_id) {
         Ok((levels, means)) => {
             c.level = levels.get(&c.id).copied().unwrap_or(0);
             c.prep = means.get(&c.id).copied().unwrap_or(0.0);
@@ -2340,6 +2424,7 @@ pub fn audition_detail_data(app: &App, lang: &str, id: &str) -> OpResult<Auditio
     let filter: HashSet<i64> = [c.id].into_iter().collect();
     let today = today_str();
     let prep = match app.prep_tiles_for(
+        user_id,
         &today,
         PREP_BIAS_DESKTOP,
         crate::prepmap::PrepFilter::Selected(&filter),
@@ -2349,6 +2434,7 @@ pub fn audition_detail_data(app: &App, lang: &str, id: &str) -> OpResult<Auditio
         Err(e) => return Err(OpError::internal(&e)),
     };
     let prep_mobile = match app.prep_tiles_for(
+        user_id,
         &today,
         crate::prepmap::PREP_BIAS_MOBILE,
         crate::prepmap::PrepFilter::Selected(&filter),
@@ -2357,7 +2443,7 @@ pub fn audition_detail_data(app: &App, lang: &str, id: &str) -> OpResult<Auditio
         Ok(v) => v,
         Err(e) => return Err(OpError::internal(&e)),
     };
-    let mut mocks = match app.audition_mocks(c.id) {
+    let mut mocks = match app.audition_mocks(user_id, c.id) {
         Ok(v) => v,
         Err(e) => return Err(OpError::internal(&e)),
     };
@@ -2511,18 +2597,25 @@ pub struct DiaryData {
 
 /// Assemble the diary view data for one page and one
 /// preparation-map audition selection.
-pub fn diary_data(app: &App, lang: &str, wanted_page: i64, sel_raw: &str) -> OpResult<DiaryData> {
+pub fn diary_data(
+    app: &App,
+    user_id: i64,
+    lang: &str,
+    wanted_page: i64,
+    sel_raw: &str,
+) -> OpResult<DiaryData> {
     let wanted_page = wanted_page.max(1);
     let total_days: i64 = {
         let db = app.db.lock().unwrap_or_else(|p| p.into_inner());
         match db.query_row(
             "SELECT COUNT(*) FROM (
-				SELECT date FROM sessions GROUP BY date HAVING MAX(minutes) > 0
+				SELECT date FROM sessions WHERE user_id = ? GROUP BY date HAVING MAX(minutes) > 0
 				UNION
 				SELECT m.date FROM mocks m
 				JOIN mock_items mi ON mi.mock_id = m.id AND mi.confidence > 0
+				WHERE m.user_id = ?
 			)",
-            [],
+            params![user_id, user_id],
             |row| row.get(0),
         ) {
             Ok(v) => v,
@@ -2541,19 +2634,25 @@ pub fn diary_data(app: &App, lang: &str, wanted_page: i64, sel_raw: &str) -> OpR
 				SELECT date, SUM(minutes) AS minutes,
 				COUNT(DISTINCT CASE WHEN minutes > 0 THEN piece_id END) AS pieces,
 				0 AS mocks, 0 AS mock_rated, 0 AS mock_conf
-				FROM sessions GROUP BY date HAVING MAX(minutes) > 0
+				FROM sessions WHERE user_id = ? GROUP BY date HAVING MAX(minutes) > 0
 				UNION ALL
 				SELECT m.date, 0, 0, COUNT(DISTINCT m.id), COUNT(mi.id),
 				SUM(mi.confidence)
 				FROM mocks m
 				JOIN mock_items mi ON mi.mock_id = m.id AND mi.confidence > 0
+				WHERE m.user_id = ?
 				GROUP BY m.date
 			) GROUP BY date ORDER BY date DESC LIMIT ? OFFSET ?",
         );
         match prepared {
             Ok(mut stmt) => match stmt
                 .query_map(
-                    rusqlite::params![DIARY_DAYS_PER_PAGE, (page - 1) * DIARY_DAYS_PER_PAGE],
+                    rusqlite::params![
+                        user_id,
+                        user_id,
+                        DIARY_DAYS_PER_PAGE,
+                        (page - 1) * DIARY_DAYS_PER_PAGE
+                    ],
                     |row| {
                         let rated: i64 = row.get(4)?;
                         let conf: i64 = row.get(5)?;
@@ -2583,7 +2682,7 @@ pub fn diary_data(app: &App, lang: &str, wanted_page: i64, sel_raw: &str) -> OpR
             Err(e) => return Err(OpError::internal(&e)),
         }
     };
-    let auditions = match app.list_auditions(&today_str()) {
+    let auditions = match app.list_auditions(user_id, &today_str()) {
         Ok(v) => v,
         Err(e) => return Err(OpError::internal(&e)),
     };
@@ -2594,7 +2693,7 @@ pub fn diary_data(app: &App, lang: &str, wanted_page: i64, sel_raw: &str) -> OpR
             valid.insert(c.id);
         }
     }
-    let (chip_levels, chip_means) = match app.audition_prep_stats() {
+    let (chip_levels, chip_means) = match app.audition_prep_stats(user_id) {
         Ok(v) => v,
         Err(e) => return Err(OpError::internal(&e)),
     };
@@ -2629,16 +2728,21 @@ pub fn diary_data(app: &App, lang: &str, wanted_page: i64, sel_raw: &str) -> OpR
         crate::prepmap::PrepFilter::Selected(&valid)
     };
     let today = today_str();
-    let prep = match app.prep_tiles_for(&today, PREP_BIAS_DESKTOP, filter, lang) {
+    let prep = match app.prep_tiles_for(user_id, &today, PREP_BIAS_DESKTOP, filter, lang) {
         Ok(v) => v,
         Err(e) => return Err(OpError::internal(&e)),
     };
-    let prep_mobile =
-        match app.prep_tiles_for(&today, crate::prepmap::PREP_BIAS_MOBILE, filter, lang) {
-            Ok(v) => v,
-            Err(e) => return Err(OpError::internal(&e)),
-        };
-    let stats = match app.diary_stats(lang) {
+    let prep_mobile = match app.prep_tiles_for(
+        user_id,
+        &today,
+        crate::prepmap::PREP_BIAS_MOBILE,
+        filter,
+        lang,
+    ) {
+        Ok(v) => v,
+        Err(e) => return Err(OpError::internal(&e)),
+    };
+    let stats = match app.diary_stats(user_id, lang) {
         Ok(v) => v,
         Err(e) => return Err(OpError::internal(&e)),
     };
@@ -2652,7 +2756,7 @@ pub fn diary_data(app: &App, lang: &str, wanted_page: i64, sel_raw: &str) -> OpR
     } else {
         String::new()
     };
-    let raw_stats = app.raw_diary_stats()?;
+    let raw_stats = app.raw_diary_stats(user_id)?;
     Ok(DiaryData {
         title: tr(lang, "nav.diary", &[]),
         nav: "diary".to_string(),
@@ -2812,13 +2916,14 @@ impl App {
     /// cards the homepage skipped section uses.
     pub fn attach_skipped_cards(
         &self,
+        user_id: i64,
         data: &mut DayData,
         skipped_ids: &HashMap<i64, bool>,
     ) -> DbResult<()> {
         if skipped_ids.is_empty() {
             return Ok(());
         }
-        let pieces = self.list_pieces(0, "", "")?;
+        let pieces = self.list_pieces(user_id, 0, "", "")?;
         let by_id: HashMap<i64, Piece> = pieces.iter().map(|p| (p.id, p.clone())).collect();
         // A skipped-only piece carries only marker rows, so every
         // session of its entry is a marker behind the card.
@@ -2845,7 +2950,7 @@ impl App {
         sort_skipped(&mut data.skipped);
         if !data.skipped.is_empty() {
             let mut tmp: Vec<Piece> = data.skipped.iter().map(|e| e.p.clone()).collect();
-            self.stamp_prep_levels(&mut tmp)?;
+            self.stamp_prep_levels(user_id, &mut tmp)?;
             for (i, e) in data.skipped.iter_mut().enumerate() {
                 e.p = tmp[i].clone();
             }
@@ -2857,7 +2962,7 @@ impl App {
 /// Mocks held on one day, rated ones only: an unplayed draw
 /// is not diary history yet. The diary day and the homepage
 /// done section show these same entries.
-pub fn day_mocks(app: &App, lang: &str, date: &str) -> DbResult<Vec<DayMock>> {
+pub fn day_mocks(app: &App, user_id: i64, lang: &str, date: &str) -> DbResult<Vec<DayMock>> {
     let db = app.db.lock().unwrap_or_else(|p| p.into_inner());
     let mut stmt = db.prepare(
         "SELECT m.audition_id, m.id, t.short_name, i.name, r.name, o.name,
@@ -2874,11 +2979,11 @@ pub fn day_mocks(app: &App, lang: &str, date: &str) -> DbResult<Vec<DayMock>> {
 			LEFT JOIN roles o ON o.id = au.obligation_role_id
 			LEFT JOIN audition_rounds rd ON rd.id = m.round_id
 			JOIN mock_items mi ON mi.mock_id = m.id
-			WHERE m.date = ?
+			WHERE m.user_id = ? AND m.date = ?
 			GROUP BY m.id HAVING COUNT(CASE WHEN mi.confidence > 0 THEN 1 END) > 0
 			ORDER BY m.id",
     )?;
-    let rows = stmt.query_map(params![date], |row| {
+    let rows = stmt.query_map(params![user_id, date], |row| {
         let rated: i64 = row.get(7)?;
         let conf: i64 = row.get(10)?;
         let obligation: Option<String> = row.get(5)?;
@@ -2903,12 +3008,12 @@ pub fn day_mocks(app: &App, lang: &str, date: &str) -> DbResult<Vec<DayMock>> {
 }
 
 /// Assemble one diary day view data.
-pub fn diary_day_data(app: &App, lang: &str, date: &str) -> OpResult<DayData> {
+pub fn diary_day_data(app: &App, user_id: i64, lang: &str, date: &str) -> OpResult<DayData> {
     if chrono::NaiveDate::parse_from_str(date, "%Y-%m-%d").is_err() {
         return Err(OpError::not_found(lang));
     }
     let date = date.to_string();
-    let tiles = match app.prep_tiles(&today_str(), PREP_BIAS_DESKTOP, lang) {
+    let tiles = match app.prep_tiles(user_id, &today_str(), PREP_BIAS_DESKTOP, lang) {
         Ok(v) => v,
         Err(e) => return Err(OpError::internal(&e)),
     };
@@ -2924,11 +3029,11 @@ pub fn diary_day_data(app: &App, lang: &str, date: &str) -> OpResult<DayData> {
             "SELECT s.id, s.date, s.piece_id, s.minutes, s.confidence, s.note, s.bpm,
 			p.id, p.composer, p.work, p.movement, s.segment_id
 			FROM sessions s JOIN pieces p ON p.id = s.piece_id
-			WHERE s.date = ? ORDER BY p.composer, p.work, s.id",
+			WHERE s.user_id = ? AND s.date = ? ORDER BY p.composer, p.work, s.id",
         );
         match prepared {
             Ok(mut stmt) => match stmt
-                .query_map(params![date], |row| {
+                .query_map(params![user_id, date], |row| {
                     Ok(DiaryDayRow {
                         session: Session {
                             id: row.get(0)?,
@@ -2998,10 +3103,10 @@ pub fn diary_day_data(app: &App, lang: &str, date: &str) -> OpResult<DayData> {
             skipped_ids.insert(*pid, *is_auto);
         }
     }
-    if let Err(e) = app.attach_skipped_cards(&mut data, &skipped_ids) {
+    if let Err(e) = app.attach_skipped_cards(user_id, &mut data, &skipped_ids) {
         return Err(OpError::internal(&e));
     }
-    data.mocks = match day_mocks(app, lang, &date) {
+    data.mocks = match day_mocks(app, user_id, lang, &date) {
         Ok(v) => v,
         Err(e) => return Err(OpError::internal(&e)),
     };
@@ -3132,6 +3237,7 @@ impl App {
     /// and the entry forecast when the piece is out of the top 8.
     pub fn piece_score(
         &self,
+        user_id: i64,
         headers: &HeaderMap,
         p: &Piece,
         item: &PlanItem,
@@ -3144,10 +3250,10 @@ impl App {
         };
         if has_score {
             score.item = item.clone();
-            let mark = self.today_mark(p.id, today)?;
+            let mark = self.today_mark(user_id, p.id, today)?;
             score.skipped = mark.skipped;
             if !mark.skipped {
-                let items = self.build_plan(today)?;
+                let items = self.build_plan(user_id, today)?;
                 score.candidates = items.len() as i64;
                 for (i, it) in items.iter().enumerate() {
                     if it.piece.id == p.id {
@@ -3158,7 +3264,7 @@ impl App {
                 }
             }
             if !score.in_top {
-                let mut fc = self.new_plan_forecaster(today)?;
+                let mut fc = self.new_plan_forecaster(user_id, today)?;
                 fc.lang = req_lang(headers);
                 let (f_date, f_score, f_why) = fc.entry_date(p.id, today)?;
                 score.forecast_date = f_date;
@@ -3204,21 +3310,22 @@ pub struct PieceDetailData {
 /// Assemble the piece detail view data.
 pub fn piece_detail_data(
     app: &App,
+    user_id: i64,
     headers: &HeaderMap,
     id: &str,
     query: &str,
 ) -> OpResult<PieceDetailData> {
     let lang = req_lang(headers);
-    let mut p = app.piece_or_err(&lang, id)?;
+    let mut p = app.piece_or_err(user_id, &lang, id)?;
     let sessions = {
         let db = app.db.lock().unwrap_or_else(|p| p.into_inner());
         let prepared = db.prepare(
             "SELECT id, date, piece_id, minutes, confidence, note, bpm, segment_id FROM sessions
-			WHERE piece_id=? ORDER BY date DESC, id DESC",
+			WHERE user_id=? AND piece_id=? ORDER BY date DESC, id DESC",
         );
         match prepared {
             Ok(mut stmt) => match stmt
-                .query_map(params![p.id], |row| {
+                .query_map(params![user_id, p.id], |row| {
                     Ok(Session {
                         id: row.get(0)?,
                         date: row.get(1)?,
@@ -3252,23 +3359,23 @@ pub fn piece_detail_data(
     }
     {
         let mut stamped = vec![p.clone()];
-        if let Err(e) = app.stamp_prep_levels(&mut stamped) {
+        if let Err(e) = app.stamp_prep_levels(user_id, &mut stamped) {
             return Err(OpError::internal(&e));
         }
         p = stamped.into_iter().next().unwrap();
     }
     let today = today_str();
-    let coeffs = match app.get_coeffs() {
+    let coeffs = match app.get_coeffs(user_id) {
         Ok(v) => v,
         Err(e) => return Err(OpError::internal(&e)),
     };
-    let (item, has_score) = match app.score_piece(&p, &today, coeffs, true) {
+    let (item, has_score) = match app.score_piece(user_id, &p, &today, coeffs, true) {
         Ok(Some(item)) => (item, true),
         Ok(None) => (PlanItem::default(), false),
         Err(e) => return Err(OpError::internal(&e)),
     };
-    let score = app.piece_score(headers, &p, &item, has_score, &today)?;
-    let recs = match app.piece_recordings(p.id) {
+    let score = app.piece_score(user_id, headers, &p, &item, has_score, &today)?;
+    let recs = match app.piece_recordings(user_id, p.id) {
         Ok(v) => v,
         Err(e) => return Err(OpError::internal(&e)),
     };
@@ -3357,14 +3464,19 @@ fn settings_priorities(auditions: Vec<Audition>) -> Vec<Audition> {
 /// Assemble the settings view data in one language, with
 /// the stored language choice named apart from the resolved
 /// language.
-pub fn settings_data(app: &App, lang: &str, lang_choice: String) -> OpResult<SettingsData> {
-    let coeffs = app.get_coeffs()?;
-    let mut auditions = settings_priorities(app.list_auditions(&today_str())?);
-    app.stamp_audition_prep(&mut auditions)
+pub fn settings_data(
+    app: &App,
+    user_id: i64,
+    lang: &str,
+    lang_choice: String,
+) -> OpResult<SettingsData> {
+    let coeffs = app.get_coeffs(user_id)?;
+    let mut auditions = settings_priorities(app.list_auditions(user_id, &today_str())?);
+    app.stamp_audition_prep(user_id, &mut auditions)
         .map_err(|e| OpError::internal(&e))?;
     let mut rec_info = String::new();
     let (mut rec_count, mut rec_size) = (0i64, 0i64);
-    if let Ok((count, size)) = app.recordings_usage() {
+    if let Ok((count, size)) = app.recordings_usage(user_id) {
         rec_count = count;
         rec_size = size;
     }
@@ -3393,10 +3505,15 @@ pub fn settings_data(app: &App, lang: &str, lang_choice: String) -> OpResult<Set
 /// Save the score coefficients in order. Every value must
 /// be positive; the first invalid one stops the save and
 /// names itself, values before it already stored.
-pub fn save_settings(app: &App, lang: &str, values: &[(&str, Option<f64>)]) -> OpResult<()> {
+pub fn save_settings(
+    app: &App,
+    user_id: i64,
+    lang: &str,
+    values: &[(&str, Option<f64>)],
+) -> OpResult<()> {
     for (key, parsed) in values {
         match parsed {
-            Some(f) if *f > 0.0 => app.set_coeff(key, *f)?,
+            Some(f) if *f > 0.0 => app.set_coeff(user_id, key, *f)?,
             _ => {
                 return Err(OpError::new(
                     lang,
@@ -3477,8 +3594,8 @@ pub struct ReadinessData {
 }
 
 /// Assemble the readiness view data of one audition.
-pub fn readiness_data(app: &App, lang: &str, id: &str) -> OpResult<ReadinessData> {
-    let c = app.audition_or_err(lang, id, &today_str())?;
+pub fn readiness_data(app: &App, user_id: i64, lang: &str, id: &str) -> OpResult<ReadinessData> {
+    let c = app.audition_or_err(user_id, lang, id, &today_str())?;
     let today_s = today_str();
     let today = chrono::NaiveDate::parse_from_str(&today_s, "%Y-%m-%d").unwrap_or_default();
     let aud_day = chrono::NaiveDate::parse_from_str(&c.date, "%Y-%m-%d").unwrap_or_default();
@@ -3496,7 +3613,7 @@ pub fn readiness_data(app: &App, lang: &str, id: &str) -> OpResult<ReadinessData
     let since = (today - chrono::Duration::days(13))
         .format("%Y-%m-%d")
         .to_string();
-    match app.readiness_coverage(&c, &since) {
+    match app.readiness_coverage(user_id, &c, &since) {
         Ok(v) => data.coverage = v,
         Err(e) => return Err(OpError::internal(&e)),
     }
@@ -3504,7 +3621,7 @@ pub fn readiness_data(app: &App, lang: &str, id: &str) -> OpResult<ReadinessData
     let week_ago = (today - chrono::Duration::days(6))
         .format("%Y-%m-%d")
         .to_string();
-    match app.readiness_study_time(c.id, &week_ago) {
+    match app.readiness_study_time(user_id, c.id, &week_ago) {
         Ok((total, last7)) => {
             data.total_minutes = total;
             data.last7_minutes = last7;
@@ -3514,7 +3631,7 @@ pub fn readiness_data(app: &App, lang: &str, id: &str) -> OpResult<ReadinessData
     data.total_label = crate::i18n::dur(data.total_minutes);
     data.last7_label = crate::i18n::dur(data.last7_minutes);
     // Mean confidence trend of this audition's studied sessions.
-    match app.audition_conf_rows(c.id) {
+    match app.audition_conf_rows(user_id, c.id) {
         Ok(rows) => {
             let weeks = crate::stats::aggregate_conf_weeks(&rows);
             data.conf_weeks = weeks.clone();
@@ -3525,11 +3642,11 @@ pub fn readiness_data(app: &App, lang: &str, id: &str) -> OpResult<ReadinessData
         }
         Err(e) => return Err(OpError::internal(&e)),
     }
-    let pieces = match app.list_pieces(c.id, "", "") {
+    let pieces = match app.list_pieces(user_id, c.id, "", "") {
         Ok(v) => v,
         Err(e) => return Err(OpError::internal(&e)),
     };
-    match app.readiness_tempo(&pieces) {
+    match app.readiness_tempo(user_id, &pieces) {
         Ok((count, at)) => {
             data.tempo_count = count;
             data.tempo_at = at;
@@ -3537,7 +3654,7 @@ pub fn readiness_data(app: &App, lang: &str, id: &str) -> OpResult<ReadinessData
         Err(e) => return Err(OpError::internal(&e)),
     }
     // Mocks of this audition.
-    let mut mocks = match app.audition_mocks(c.id) {
+    let mut mocks = match app.audition_mocks(user_id, c.id) {
         Ok(v) => v,
         Err(e) => return Err(OpError::internal(&e)),
     };
@@ -3547,7 +3664,7 @@ pub fn readiness_data(app: &App, lang: &str, id: &str) -> OpResult<ReadinessData
     }
     data.mocks = mocks;
     // Weakest pieces first: the attack list.
-    match app.readiness_weakest(c.id, &pieces) {
+    match app.readiness_weakest(user_id, c.id, &pieces) {
         Ok(v) => data.weakest = v,
         Err(e) => return Err(OpError::internal(&e)),
     }
@@ -3567,8 +3684,8 @@ pub struct MockSetupData {
 }
 
 /// Assemble the mock setup view data of one audition.
-pub fn mock_setup_data(app: &App, lang: &str, id: &str) -> OpResult<MockSetupData> {
-    let c = app.audition_or_err(lang, id, &today_str())?;
+pub fn mock_setup_data(app: &App, user_id: i64, lang: &str, id: &str) -> OpResult<MockSetupData> {
+    let c = app.audition_or_err(user_id, lang, id, &today_str())?;
     let rounds = app.audition_rounds(c.id)?;
     Ok(MockSetupData {
         title: tr(lang, "mock.title", &[]),
@@ -3618,13 +3735,14 @@ pub struct MockInput {
 /// pool order shuffles; the draw is the audition order.
 pub fn create_mock(
     app: &App,
+    user_id: i64,
     lang: &str,
     raw_audition_id: &str,
     input: &MockInput,
 ) -> OpResult<(Audition, i64)> {
-    let c = app.audition_or_err(lang, raw_audition_id, &today_str())?;
+    let c = app.audition_or_err(user_id, lang, raw_audition_id, &today_str())?;
     let round_id = validate_round(app, lang, input.round_id, c.id)?;
-    let mut pool = app.mock_pool(c.id, round_id, input.best_only)?;
+    let mut pool = app.mock_pool(user_id, c.id, round_id, input.best_only)?;
     if pool.is_empty() {
         return Err(OpError::bad_request(
             lang,
@@ -3645,8 +3763,8 @@ pub fn create_mock(
     let mock_id = {
         let db = app.db.lock().unwrap_or_else(|p| p.into_inner());
         db.execute(
-            "INSERT INTO mocks(audition_id, round_id, date, record_take) VALUES(?,?,?,?)",
-            params![c.id, round_id, today_str(), record],
+            "INSERT INTO mocks(user_id, audition_id, round_id, date, record_take) VALUES(?,?,?,?,?)",
+            params![user_id, c.id, round_id, today_str(), record],
         )?;
         db.last_insert_rowid()
     };
@@ -3702,6 +3820,7 @@ pub struct MockRunData {
 /// derives from the mock.
 pub fn mock_run_data(
     app: &App,
+    user_id: i64,
     lang: &str,
     audition_id: Option<&str>,
     mock_id_raw: &str,
@@ -3710,17 +3829,17 @@ pub fn mock_run_data(
         return Err(OpError::not_found(lang));
     };
     let m = app
-        .mock_by_id(mock_id)
+        .mock_by_id(user_id, mock_id)
         .map_err(|_| OpError::not_found(lang))?;
     let c = match audition_id {
         Some(raw) => {
-            let c = app.audition_or_err(lang, raw, &today_str())?;
+            let c = app.audition_or_err(user_id, lang, raw, &today_str())?;
             if m.audition_id != c.id {
                 return Err(OpError::not_found(lang));
             }
             c
         }
-        None => app.audition_or_err(lang, &m.audition_id.to_string(), &today_str())?,
+        None => app.audition_or_err(user_id, lang, &m.audition_id.to_string(), &today_str())?,
     };
     let mut data = MockRunData {
         title: tr(lang, "mock.title", &[]),
@@ -3750,9 +3869,9 @@ pub fn mock_run_data(
     data.last_step = pending == 1;
     data.mean_label = crate::i18n::decimal(lang, m.mean);
     if let Some(current) = &data.current {
-        match app.get_piece(current.piece_id) {
+        match app.get_piece(user_id, current.piece_id) {
             Ok(mut p) => {
-                if let Err(e) = app.stamp_prep_levels(std::slice::from_mut(&mut p)) {
+                if let Err(e) = app.stamp_prep_levels(user_id, std::slice::from_mut(&mut p)) {
                     return Err(OpError::internal(&e));
                 }
                 data.piece = p;
@@ -3762,7 +3881,7 @@ pub fn mock_run_data(
         }
     }
     // Recordings taken during this mock, grouped by item.
-    match app.mock_recordings(mock_id) {
+    match app.mock_recordings(user_id, mock_id) {
         Ok(recs) => {
             for rec in &recs {
                 let key = rec.mock_item_id.unwrap_or(0).to_string();
@@ -3780,6 +3899,7 @@ pub fn mock_run_data(
 /// Resolve one mock, checking the audition when named.
 pub fn mock_or_err(
     app: &App,
+    user_id: i64,
     lang: &str,
     audition_id: Option<&str>,
     mock_id_raw: &str,
@@ -3788,17 +3908,17 @@ pub fn mock_or_err(
         return Err(OpError::not_found(lang));
     };
     let m = app
-        .mock_by_id(mock_id)
+        .mock_by_id(user_id, mock_id)
         .map_err(|_| OpError::not_found(lang))?;
     let c = match audition_id {
         Some(raw) => {
-            let c = app.audition_or_err(lang, raw, &today_str())?;
+            let c = app.audition_or_err(user_id, lang, raw, &today_str())?;
             if m.audition_id != c.id {
                 return Err(OpError::not_found(lang));
             }
             c
         }
-        None => app.audition_or_err(lang, &m.audition_id.to_string(), &today_str())?,
+        None => app.audition_or_err(user_id, lang, &m.audition_id.to_string(), &today_str())?,
     };
     Ok((c, m))
 }
@@ -3806,8 +3926,10 @@ pub fn mock_or_err(
 /// Store the self rating of one item, clamped to 1..=5. A
 /// rated or skipped item cannot be rated again: the take is
 /// final, and the update simply matches nothing.
+#[allow(clippy::too_many_arguments)]
 pub fn rate_mock_item(
     app: &App,
+    user_id: i64,
     lang: &str,
     audition_id: Option<&str>,
     mock_id_raw: &str,
@@ -3815,7 +3937,7 @@ pub fn rate_mock_item(
     confidence: i64,
     note: &str,
 ) -> OpResult<(Audition, i64)> {
-    let (c, m) = mock_or_err(app, lang, audition_id, mock_id_raw)?;
+    let (c, m) = mock_or_err(app, user_id, lang, audition_id, mock_id_raw)?;
     let conf = confidence.clamp(1, 5);
     let db = app.db.lock().unwrap_or_else(|p| p.into_inner());
     db.execute(
@@ -3833,12 +3955,13 @@ pub fn rate_mock_item(
 /// mean value, because every consumer gates on a rating.
 pub fn skip_mock_item(
     app: &App,
+    user_id: i64,
     lang: &str,
     audition_id: Option<&str>,
     mock_id_raw: &str,
     item_id: i64,
 ) -> OpResult<(Audition, i64)> {
-    let (c, m) = mock_or_err(app, lang, audition_id, mock_id_raw)?;
+    let (c, m) = mock_or_err(app, user_id, lang, audition_id, mock_id_raw)?;
     let db = app.db.lock().unwrap_or_else(|p| p.into_inner());
     db.execute(
         "UPDATE mock_items SET confidence=0, note=? WHERE id=? AND mock_id=?",
@@ -3850,24 +3973,33 @@ pub fn skip_mock_item(
 /// Delete one mock. Its recordings stay, unlinked.
 pub fn delete_mock(
     app: &App,
+    user_id: i64,
     lang: &str,
     audition_id: Option<&str>,
     mock_id_raw: &str,
 ) -> OpResult<Audition> {
-    let (c, m) = mock_or_err(app, lang, audition_id, mock_id_raw)?;
+    let (c, m) = mock_or_err(app, user_id, lang, audition_id, mock_id_raw)?;
     let db = app.db.lock().unwrap_or_else(|p| p.into_inner());
     db.execute(
-        "UPDATE recordings SET mock_item_id=NULL WHERE mock_item_id IN (SELECT id FROM mock_items WHERE mock_id=?)",
-        params![m.id],
+        "UPDATE recordings SET mock_item_id=NULL WHERE user_id=? AND mock_item_id IN (SELECT id FROM mock_items WHERE mock_id=?)",
+        params![user_id, m.id],
     )?;
-    db.execute("DELETE FROM mocks WHERE id=?", params![m.id])?;
+    db.execute(
+        "DELETE FROM mocks WHERE id=? AND user_id=?",
+        params![m.id, user_id],
+    )?;
     eprintln!("event mock deleted id={} audition={}", m.id, c.id);
     Ok(c)
 }
 
 /// Resolve the mock item a take claims to belong to. The item
 /// must be an item of this very piece; anything else is ignored.
-pub fn upload_mock_item(app: &App, fields: &HashMap<String, String>, piece_id: i64) -> Option<i64> {
+pub fn upload_mock_item(
+    app: &App,
+    user_id: i64,
+    fields: &HashMap<String, String>,
+    piece_id: i64,
+) -> Option<i64> {
     let raw = fields.get("mock_item_id").map(|s| s.trim().to_string())?;
     if raw.is_empty() {
         return None;
@@ -3876,8 +4008,10 @@ pub fn upload_mock_item(app: &App, fields: &HashMap<String, String>, piece_id: i
     let db = app.db.lock().unwrap_or_else(|p| p.into_inner());
     let owner: Option<i64> = db
         .query_row(
-            "SELECT piece_id FROM mock_items WHERE id=?",
-            params![item_id],
+            "SELECT mi.piece_id FROM mock_items mi
+             JOIN mocks m ON m.id = mi.mock_id
+             WHERE mi.id=? AND m.user_id=?",
+            params![item_id, user_id],
             |row| row.get(0),
         )
         .ok();
@@ -3972,6 +4106,7 @@ pub async fn parse_upload(app: &Shared, req: axum::extract::Request) -> OpResult
 /// the measured duration.
 pub fn store_recording(
     app: &App,
+    user_id: i64,
     lang: &str,
     piece: &Piece,
     parts: UploadParts,
@@ -3999,7 +4134,7 @@ pub fn store_recording(
     if duration < 0 {
         duration = 0;
     }
-    let mock_item = upload_mock_item(app, &parts.fields, piece.id);
+    let mock_item = upload_mock_item(app, user_id, &parts.fields, piece.id);
     let filename =
         crate::recordings::random_hex(12) + crate::recordings::recording_ext(&content_type);
     let dir = app.recordings_dir().map_err(|e| OpError::internal(&e))?;
@@ -4016,9 +4151,9 @@ pub fn store_recording(
     let inserted = {
         let db = app.db.lock().unwrap_or_else(|p| p.into_inner());
         db.execute(
-            "INSERT INTO recordings(piece_id, mock_item_id, taken_on, filename, duration_sec, size_bytes)
-			VALUES(?,?,?,?,?,?)",
-            params![piece.id, mock_item, taken_on, filename, duration, size],
+            "INSERT INTO recordings(user_id, piece_id, mock_item_id, taken_on, filename, duration_sec, size_bytes)
+			VALUES(?,?,?,?,?,?,?)",
+            params![user_id, piece.id, mock_item, taken_on, filename, duration, size],
         )
         .map(|_| db.last_insert_rowid())
     };
@@ -4028,7 +4163,7 @@ pub fn store_recording(
                 "event recording saved id={rec_id} piece={} bytes={size}",
                 piece.id
             );
-            app.recording_by_id(rec_id)
+            app.recording_by_id(user_id, rec_id)
                 .map_err(|e| OpError::internal(&e))
         }
         Err(e) => {
@@ -4094,29 +4229,34 @@ pub fn serve_recording_file(
 /// Resolve one recording by its path id.
 pub fn recording_or_err(
     app: &App,
+    user_id: i64,
     lang: &str,
     raw_id: &str,
 ) -> OpResult<crate::recordings::Recording> {
     let Ok(rec_id) = raw_id.parse::<i64>() else {
         return Err(OpError::not_found(lang));
     };
-    app.recording_by_id(rec_id)
+    app.recording_by_id(user_id, rec_id)
         .map_err(|_| OpError::not_found(lang))
 }
 
 /// Delete one recording, file and row.
 pub fn delete_recording(
     app: &App,
+    user_id: i64,
     lang: &str,
     raw_id: &str,
 ) -> OpResult<crate::recordings::Recording> {
-    let rec = recording_or_err(app, lang, raw_id)?;
+    let rec = recording_or_err(app, user_id, lang, raw_id)?;
     if let Ok(dir) = app.recordings_dir() {
         let _ = std::fs::remove_file(dir.join(&rec.filename));
     }
     {
         let db = app.db.lock().unwrap_or_else(|p| p.into_inner());
-        db.execute("DELETE FROM recordings WHERE id=?", params![rec.id])?;
+        db.execute(
+            "DELETE FROM recordings WHERE id=? AND user_id=?",
+            params![rec.id, user_id],
+        )?;
     }
     eprintln!(
         "event recording deleted id={} piece={}",
@@ -4129,10 +4269,11 @@ pub fn delete_recording(
 /// keep the existing one otherwise.
 pub fn share_recording(
     app: &App,
+    user_id: i64,
     lang: &str,
     raw_id: &str,
 ) -> OpResult<crate::recordings::Recording> {
-    let mut rec = recording_or_err(app, lang, raw_id)?;
+    let mut rec = recording_or_err(app, user_id, lang, raw_id)?;
     if rec.share_token.is_empty() {
         let token = crate::recordings::random_hex(24);
         let db = app.db.lock().unwrap_or_else(|p| p.into_inner());
@@ -4147,8 +4288,13 @@ pub fn share_recording(
 }
 
 /// Revoke the share token of one recording.
-pub fn revoke_share(app: &App, lang: &str, raw_id: &str) -> OpResult<crate::recordings::Recording> {
-    let mut rec = recording_or_err(app, lang, raw_id)?;
+pub fn revoke_share(
+    app: &App,
+    user_id: i64,
+    lang: &str,
+    raw_id: &str,
+) -> OpResult<crate::recordings::Recording> {
+    let mut rec = recording_or_err(app, user_id, lang, raw_id)?;
     {
         let db = app.db.lock().unwrap_or_else(|p| p.into_inner());
         db.execute(
@@ -4168,7 +4314,7 @@ pub async fn handle_shared_page(State(app): State<Shared>, Path(token): Path<Str
         Ok(r) => r,
         Err(_) => return not_found(),
     };
-    let p = match app.get_piece(rec.piece_id) {
+    let p = match app.get_piece(rec.user_id, rec.piece_id) {
         Ok(p) => p,
         Err(_) => return not_found(),
     };
@@ -4273,6 +4419,18 @@ pub async fn handle_app_entry(State(dir): State<Arc<std::path::PathBuf>>) -> Res
     } else {
         not_found()
     }
+}
+
+/// The app entry document on the token landing routes.
+/// The fragment token must reach no referrer, so the
+/// shell carries `Referrer-Policy: no-referrer`.
+pub async fn handle_token_entry(State(dir): State<Arc<std::path::PathBuf>>) -> Response {
+    let mut response = handle_app_entry(State(dir)).await;
+    response.headers_mut().insert(
+        header::REFERRER_POLICY,
+        axum::http::HeaderValue::from_static("no-referrer"),
+    );
+    response
 }
 
 /// One build asset or root file (manifest, icons, favicon).
@@ -4382,6 +4540,12 @@ pub fn router_with_app_dir(app: Shared, dir: std::path::PathBuf) -> axum::Router
         .route("/diary/day/{date}", get(handle_app_entry))
         .route("/diary/piece/{id}", get(handle_app_entry))
         .route("/settings", get(handle_app_entry))
+        .route("/login", get(handle_app_entry))
+        .route("/register", get(handle_app_entry))
+        .route("/auth/pending", get(handle_app_entry))
+        .route("/auth/verify", get(handle_token_entry))
+        .route("/auth/reset", get(handle_token_entry))
+        .route("/setup", get(handle_app_entry))
         .route("/assets/{*path}", get(handle_app_asset))
         .route("/favicon.svg", get(handle_app_asset))
         .route("/manifest.webmanifest", get(handle_app_asset))
@@ -4410,6 +4574,9 @@ pub fn router_with_app_dir(app: Shared, dir: std::path::PathBuf) -> axum::Router
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The fixture user id in a fresh test database.
+    const UID: i64 = 1;
 
     #[test]
     fn app_asset_file_resolution() {
@@ -4539,10 +4706,10 @@ mod tests {
     // ---------- coverage batch: helpers ----------
 
     fn test_app() -> App {
-        App {
-            db: std::sync::Mutex::new(crate::db::open_memory().unwrap()),
-            data_dir: std::path::PathBuf::from("/tmp"),
-            current_user_id: crate::db::SEEDED_USER_ID,
+        {
+            let app = crate::test_support::test_app();
+            crate::test_support::fixture(&app);
+            app
         }
     }
 
@@ -4570,10 +4737,9 @@ mod tests {
         let id = db.last_insert_rowid();
         // The seed models an audition the user is enrolled in,
         // with the given priority weight.
-        crate::db::ensure_test_user(&db).unwrap();
         db.execute(
             "INSERT INTO enrollments (user_id, audition_id, weight) VALUES (?, ?, ?)",
-            params![crate::db::SEEDED_USER_ID, id, weight],
+            params![UID, id, weight],
         )
         .unwrap();
         id
@@ -4610,7 +4776,7 @@ mod tests {
     fn seed_session(app: &App, date: &str, piece: i64, minutes: i64, conf: i64, note: &str) {
         let db = app.db.lock().unwrap();
         db.execute(
-            "INSERT INTO sessions (date, piece_id, minutes, confidence, note) VALUES (?, ?, ?, ?, ?)",
+            "INSERT INTO sessions (user_id, date, piece_id, minutes, confidence, note) VALUES (1, ?, ?, ?, ?, ?)",
             params![date, piece, minutes, conf, note],
         )
         .unwrap();
@@ -4676,16 +4842,19 @@ mod tests {
         let a1 = seed_audition(&app, "2027-01-08", 3);
         let p1 = seed_piece(&app, 3);
         let p2 = seed_piece(&app, 3);
-        assert!(app.piece_or_err("en", &p1.to_string()).is_ok());
-        assert!(app.piece_or_err("en", "abc").is_err());
-        assert!(app.piece_or_err("en", "999").is_err());
-        assert!(app.audition_or_404(&a1.to_string(), "2026-10-20").is_ok());
-        assert!(app.audition_or_404("0", "2026-10-20").is_err());
-        assert!(app.audition_or_404("999", "2026-10-20").is_err());
-        assert!(app.valued_piece_ids().unwrap().is_empty());
+        assert!(app.piece_or_err(UID, "en", &p1.to_string()).is_ok());
+        assert!(app.piece_or_err(UID, "en", "abc").is_err());
+        assert!(app.piece_or_err(UID, "en", "999").is_err());
+        assert!(
+            app.audition_or_404(UID, &a1.to_string(), "2026-10-20")
+                .is_ok()
+        );
+        assert!(app.audition_or_404(UID, "0", "2026-10-20").is_err());
+        assert!(app.audition_or_404(UID, "999", "2026-10-20").is_err());
+        assert!(app.valued_piece_ids(UID).unwrap().is_empty());
         seed_session(&app, "2026-10-19", p1, 0, 0, "baseline");
         seed_session(&app, "2026-10-19", p2, 10, 0, "");
-        let valued = app.valued_piece_ids().unwrap();
+        let valued = app.valued_piece_ids(UID).unwrap();
         assert!(valued.contains(&p1));
         assert!(valued.contains(&p2));
     }
@@ -4760,17 +4929,17 @@ mod tests {
         let p2 = seed_piece(&app, 2);
         link(&app, p1, a1);
         link(&app, p2, a2);
-        let coeffs = app.get_coeffs().unwrap();
-        let plan = app.build_plan("2026-10-20").unwrap();
+        let coeffs = app.get_coeffs(UID).unwrap();
+        let plan = app.build_plan(UID, "2026-10-20").unwrap();
         assert_eq!(plan.len(), 1);
         assert_eq!(plan[0].piece.id, p1);
         assert!(!plan[0].conf_rated);
         assert_eq!(plan[0].conf, 2.5);
         assert!(plan[0].since_never);
-        let p = app.get_piece(p1).unwrap();
+        let p = app.get_piece(UID, p1).unwrap();
         seed_session(&app, "2026-10-18", p1, 25, 4, "");
         let item = app
-            .score_piece(&p, "2026-10-20", coeffs, false)
+            .score_piece(UID, &p, "2026-10-20", coeffs, false)
             .unwrap()
             .unwrap();
         assert!(item.conf_rated);
@@ -4778,18 +4947,18 @@ mod tests {
         assert_eq!(item.since, 2);
         seed_session(&app, "2026-10-20", p1, 0, 0, "skipped");
         assert!(
-            app.score_piece(&p, "2026-10-20", coeffs, false)
+            app.score_piece(UID, &p, "2026-10-20", coeffs, false)
                 .unwrap()
                 .is_none()
         );
         let item = app
-            .score_piece(&p, "2026-10-20", coeffs, true)
+            .score_piece(UID, &p, "2026-10-20", coeffs, true)
             .unwrap()
             .unwrap();
         assert!(!item.practiced);
         seed_session(&app, "2026-10-20", p1, 15, 0, "");
         let item = app
-            .score_piece(&p, "2026-10-20", coeffs, true)
+            .score_piece(UID, &p, "2026-10-20", coeffs, true)
             .unwrap()
             .unwrap();
         assert!(item.practiced);
@@ -4809,7 +4978,7 @@ mod tests {
         seed_session(&app, "2026-10-19", p1, 0, 3, "baseline");
         seed_session(&app, "2026-10-19", p2, 0, 3, "baseline");
         seed_session(&app, "2026-10-17", p1, 20, 3, "");
-        let plan = app.build_plan("2026-10-20").unwrap();
+        let plan = app.build_plan(UID, "2026-10-20").unwrap();
         assert_eq!(plan.len(), 2);
         assert_eq!(plan[0].piece.id, p2);
         assert_eq!(plan[1].piece.id, p1);
@@ -4817,7 +4986,7 @@ mod tests {
         // A session today resets the recency of p2 to its
         // minimum, so p2 drops below p1.
         seed_session(&app, "2026-10-20", p2, 20, 3, "");
-        let plan = app.build_plan("2026-10-20").unwrap();
+        let plan = app.build_plan(UID, "2026-10-20").unwrap();
         assert_eq!(plan.len(), 2);
         assert_eq!(plan[0].piece.id, p1);
         assert_eq!(plan[1].piece.id, p2);
@@ -4847,13 +5016,13 @@ mod tests {
             )
             .unwrap();
             db.execute(
-                "INSERT INTO sessions (date, piece_id, minutes, confidence, note, segment_id) VALUES \
-                 ('2026-10-18', ?, 20, 5, '', 30), ('2026-10-19', ?, 10, 1, '', 31), ('2026-10-10', ?, 5, 3, '', NULL)",
+                "INSERT INTO sessions (user_id, date, piece_id, minutes, confidence, note, segment_id) VALUES \
+                 (1, '2026-10-18', ?, 20, 5, '', 30), (1, '2026-10-19', ?, 10, 1, '', 31), (1, '2026-10-10', ?, 5, 3, '', NULL)",
                 params![p1, p1, p1],
             )
             .unwrap();
         }
-        let plan = app.build_plan("2026-10-20").unwrap();
+        let plan = app.build_plan(UID, "2026-10-20").unwrap();
         // Two scopes of one piece: {10} for auditions 1 and 2,
         // {11} for audition 3. Equal scopes merge into one item.
         assert_eq!(plan.len(), 2);
@@ -4880,7 +5049,7 @@ mod tests {
         // is older than both segment sessions here, so it moves
         // neither confidence. Logging one today practices both.
         seed_session(&app, "2026-10-20", p1, 15, 0, "");
-        let plan = app.build_plan("2026-10-20").unwrap();
+        let plan = app.build_plan(UID, "2026-10-20").unwrap();
         assert!(plan.iter().all(|it| it.practiced && it.logged == 15));
     }
 
@@ -4897,7 +5066,9 @@ mod tests {
             auditions: vec![audition(a2, "2027-01-08", 3)],
             ..Default::default()
         }];
-        let rows = app.audition_readiness("2026-10-20", &pieces, "en").unwrap();
+        let rows = app
+            .audition_readiness(UID, "2026-10-20", &pieces, "en")
+            .unwrap();
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].id, a2);
         assert_eq!(rows[0].pieces, 1);
@@ -4925,8 +5096,10 @@ mod tests {
         // so neither decays nor leaves the recent window.
         seed_session(&app, "2026-10-19", p4, 36, 5, "");
         seed_session(&app, "2026-10-19", p5, 12, 3, "");
-        let pieces = app.list_pieces(0, "", "").unwrap();
-        let rows = app.audition_readiness("2026-10-20", &pieces, "en").unwrap();
+        let pieces = app.list_pieces(UID, 0, "", "").unwrap();
+        let rows = app
+            .audition_readiness(UID, "2026-10-20", &pieces, "en")
+            .unwrap();
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].id, a2);
         assert_eq!(rows[0].pieces, 5);
@@ -4947,8 +5120,10 @@ mod tests {
         seed_session(&app, "2026-10-19", p1, 0, 5, "");
         seed_session(&app, "2026-10-19", p2, 0, 5, "");
         seed_session(&app, "2026-10-19", p3, 36, 5, "");
-        let pieces = app.list_pieces(0, "", "").unwrap();
-        let rows = app.audition_readiness("2026-10-20", &pieces, "en").unwrap();
+        let pieces = app.list_pieces(UID, 0, "", "").unwrap();
+        let rows = app
+            .audition_readiness(UID, "2026-10-20", &pieces, "en")
+            .unwrap();
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].pct, 67, "mean 2/3 rounds to 67, like the pins");
     }
@@ -4977,7 +5152,7 @@ mod tests {
 
     fn forecaster(inputs: Vec<ForecastInput>) -> PlanForecaster {
         PlanForecaster {
-            coeffs: test_app().get_coeffs().unwrap(),
+            coeffs: test_app().get_coeffs(UID).unwrap(),
             inputs,
             lang: "en".to_string(),
         }
@@ -5061,7 +5236,7 @@ mod tests {
         link(&app, p3, a1);
         seed_session(&app, "2026-10-18", p1, 25, 4, "");
         seed_session(&app, "2026-10-19", p1, 10, 0, "");
-        let f = app.new_plan_forecaster("2026-10-20").unwrap();
+        let f = app.new_plan_forecaster(UID, "2026-10-20").unwrap();
         assert_eq!(f.inputs.len(), 2);
         let one = f.inputs.iter().find(|i| i.id == p1).unwrap();
         assert_eq!(one.conf, 4.0);
@@ -5079,7 +5254,7 @@ mod tests {
         let p2 = seed_piece(&app, 3);
         let db = app.db.lock().unwrap();
         db.execute(
-            "INSERT INTO mocks (id, audition_id, date) VALUES (1, ?, '2026-10-20')",
+            "INSERT INTO mocks (id, user_id, audition_id, date) VALUES (1, 1, ?, '2026-10-20')",
             params![a1],
         )
         .unwrap();
@@ -5094,12 +5269,12 @@ mod tests {
             m.insert("mock_item_id".to_string(), v.to_string());
             m
         };
-        assert_eq!(upload_mock_item(&app, &fields(" 1 "), p1), Some(1));
-        assert_eq!(upload_mock_item(&app, &fields("2"), p1), None);
-        assert_eq!(upload_mock_item(&app, &fields("x"), p1), None);
-        assert_eq!(upload_mock_item(&app, &fields(""), p1), None);
-        assert_eq!(upload_mock_item(&app, &fields("99"), p1), None);
-        assert_eq!(upload_mock_item(&app, &HashMap::new(), p1), None);
+        assert_eq!(upload_mock_item(&app, UID, &fields(" 1 "), p1), Some(1));
+        assert_eq!(upload_mock_item(&app, UID, &fields("2"), p1), None);
+        assert_eq!(upload_mock_item(&app, UID, &fields("x"), p1), None);
+        assert_eq!(upload_mock_item(&app, UID, &fields(""), p1), None);
+        assert_eq!(upload_mock_item(&app, UID, &fields("99"), p1), None);
+        assert_eq!(upload_mock_item(&app, UID, &HashMap::new(), p1), None);
     }
 
     // ---------- coverage batch: today plan sections ----------
@@ -5130,16 +5305,16 @@ mod tests {
             plan_item(p3, 60, false),
         ];
         let kept = app
-            .auto_skip_overflow(items, 60, AUTO_SKIP_GRACE_MIN, "2026-10-20")
+            .auto_skip_overflow(UID, items, 60, AUTO_SKIP_GRACE_MIN, "2026-10-20")
             .unwrap();
         assert_eq!(kept.len(), 1);
         assert_eq!(kept[0].piece.id, p1);
-        let marks = app.skip_markers_today("2026-10-20").unwrap();
+        let marks = app.skip_markers_today(UID, "2026-10-20").unwrap();
         assert_eq!(marks.get(&p3).map(|m| m.0), Some(true));
         assert_eq!(marks.get(&p2).map(|m| m.0), Some(true));
         let items = vec![plan_item(p1, 60, true), plan_item(p2, 60, false)];
         let kept = app
-            .auto_skip_overflow(items, 0, AUTO_SKIP_GRACE_MIN, "2026-10-20")
+            .auto_skip_overflow(UID, items, 0, AUTO_SKIP_GRACE_MIN, "2026-10-20")
             .unwrap();
         assert_eq!(kept.len(), 1);
         assert!(kept[0].practiced);
@@ -5154,7 +5329,8 @@ mod tests {
             budget: 120,
             ..Default::default()
         };
-        app.fill_today_plan(&mut data, &[], "2026-10-20").unwrap();
+        app.fill_today_plan(UID, &mut data, &[], "2026-10-20")
+            .unwrap();
         assert!(data.no_budget);
         assert!(data.items.is_empty());
         let mut data = TodayData {
@@ -5162,7 +5338,8 @@ mod tests {
             budget: 0,
             ..Default::default()
         };
-        app.fill_today_plan(&mut data, &[], "2026-10-20").unwrap();
+        app.fill_today_plan(UID, &mut data, &[], "2026-10-20")
+            .unwrap();
         assert!(data.no_budget);
         let a1 = seed_audition(&app, "2026-11-01", 4);
         let p1 = seed_piece(&app, 3);
@@ -5178,7 +5355,7 @@ mod tests {
             budget: 120,
             ..Default::default()
         };
-        app.fill_today_plan(&mut data, &avail, "2026-10-20")
+        app.fill_today_plan(UID, &mut data, &avail, "2026-10-20")
             .unwrap();
         assert_eq!(data.items.len(), 1);
         assert_eq!(data.open_count, 1);
@@ -5197,7 +5374,7 @@ mod tests {
         seed_session(&app, "2026-10-20", p3, 0, 0, "skipped");
         seed_session(&app, "2026-10-20", p3, 0, 0, "auto-skipped");
         seed_session(&app, "2026-10-20", p4, 45, 3, "");
-        let marks = app.skip_markers_today("2026-10-20").unwrap();
+        let marks = app.skip_markers_today(UID, "2026-10-20").unwrap();
         assert_eq!(marks.get(&p1).map(|m| m.0), Some(false));
         assert_eq!(marks.get(&p2).map(|m| m.0), Some(true));
         assert_eq!(marks.get(&p3).map(|m| m.0), Some(false));
@@ -5222,17 +5399,18 @@ mod tests {
         ];
         let mut data = TodayData::default();
         let by_id = app
-            .today_extra_done(&mut data, &pieces, "2026-10-20")
+            .today_extra_done(UID, &mut data, &pieces, "2026-10-20")
             .unwrap();
         assert_eq!(data.extra_done.len(), 1);
         assert_eq!(data.extra_done[0].logged, 45);
-        app.today_skipped(&mut data, &by_id, "2026-10-20").unwrap();
+        app.today_skipped(UID, &mut data, &by_id, "2026-10-20")
+            .unwrap();
         assert_eq!(data.skipped.len(), 3);
         assert!(!data.skipped[0].auto);
         assert!(!data.skipped[1].auto);
         assert!(data.skipped[2].auto);
         assert_eq!(data.skipped[2].p.id, p2);
-        app.stamp_today_levels(&mut data).unwrap();
+        app.stamp_today_levels(UID, &mut data).unwrap();
     }
 
     #[test]
@@ -5382,7 +5560,7 @@ mod tests {
         seed_session(&app, "2026-10-20", p1, 20, 5, "");
         // A third member skipped today leaves the pool.
         seed_session(&app, "2026-10-20", p3, 0, 0, "skipped");
-        let plan = app.build_plan("2026-10-20").unwrap();
+        let plan = app.build_plan(UID, "2026-10-20").unwrap();
         let pool = plan
             .iter()
             .find(|it| !it.pool.is_empty())
@@ -5406,11 +5584,11 @@ mod tests {
         }];
         let items = vec![plan_item(p3, 60, true), victim];
         let kept = app
-            .auto_skip_overflow(items, 0, AUTO_SKIP_GRACE_MIN, "2026-10-20")
+            .auto_skip_overflow(UID, items, 0, AUTO_SKIP_GRACE_MIN, "2026-10-20")
             .unwrap();
         assert_eq!(kept.len(), 1);
         assert_eq!(kept[0].piece.id, p3);
-        let marks = app.skip_markers_today("2026-10-20").unwrap();
+        let marks = app.skip_markers_today(UID, "2026-10-20").unwrap();
         assert_eq!(marks.get(&p1).map(|m| m.0), Some(true));
         assert_eq!(marks.get(&p2).map(|m| m.0), Some(true));
     }

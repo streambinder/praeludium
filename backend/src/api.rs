@@ -6,6 +6,7 @@
 //! document generates from these handlers and types with
 //! utoipa; the app client generates from the document.
 
+use crate::auth::AuthUser;
 use crate::db;
 use crate::handlers::{
     AuditionDetailData, AuditionsData, BaselineOutcome, DayData, DiaryData, MockInput, MockRunData,
@@ -19,7 +20,7 @@ use crate::handlers::{
     today_data,
 };
 use axum::body::Body;
-use axum::extract::{Path, State};
+use axum::extract::{Extension, Path, State};
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::Response;
 use serde::{Deserialize, Serialize};
@@ -1498,6 +1499,17 @@ pub struct UploadForm {
     pub mock_item_id: Option<String>,
 }
 
+/// The stored language choice of the user: the per-user
+/// setting first, then the cookie, then auto.
+fn language_choice(app: &Shared, user_id: i64, headers: &HeaderMap) -> String {
+    if let Ok(Some(stored)) = app.user_setting(user_id, "language")
+        && (stored == "auto" || crate::i18n::lang_supported(&stored))
+    {
+        return stored;
+    }
+    crate::i18n::lang_choice(crate::handlers::cookie_value(headers, "lang").as_deref())
+}
+
 // ---------- handlers: today ----------
 
 /// Today view: plan, strip, baseline, availability.
@@ -1505,8 +1517,12 @@ pub struct UploadForm {
     (status = 200, body = Today),
     (status = 500, body = ErrorBody),
 ))]
-async fn get_today(State(app): State<Shared>, headers: HeaderMap) -> Response {
-    match today_data(&app, &req_lang(&headers)) {
+async fn get_today(
+    State(app): State<Shared>,
+    Extension(user): Extension<AuthUser>,
+    headers: HeaderMap,
+) -> Response {
+    match today_data(&app, user.user_id, &req_lang(&headers)) {
         Ok(data) => ok(&Today::from(&data)),
         Err(e) => error_response(e),
     }
@@ -1518,13 +1534,18 @@ async fn get_today(State(app): State<Shared>, headers: HeaderMap) -> Response {
     (status = 400, body = ErrorBody),
     (status = 500, body = ErrorBody),
 ))]
-async fn post_availability(State(app): State<Shared>, req: axum::extract::Request) -> Response {
+async fn post_availability(
+    State(app): State<Shared>,
+    Extension(user): Extension<AuthUser>,
+    req: axum::extract::Request,
+) -> Response {
     let (headers, input): (HeaderMap, AvailabilityInput) = match json_body(req).await {
         Ok(v) => v,
         Err(e) => return error_response(e),
     };
     match add_availability(
         &app,
+        user.user_id,
         &req_lang(&headers),
         input.date.as_deref().unwrap_or(""),
         &input.start,
@@ -1544,12 +1565,13 @@ async fn post_availability(State(app): State<Shared>, req: axum::extract::Reques
 ))]
 async fn delete_availability_handler(
     State(app): State<Shared>,
+    Extension(user): Extension<AuthUser>,
     headers: HeaderMap,
     Path(id): Path<String>,
 ) -> Response {
     let lang = req_lang(&headers);
     let parsed: i64 = id.parse().unwrap_or(0);
-    match delete_availability(&app, parsed) {
+    match delete_availability(&app, user.user_id, parsed) {
         Ok(true) => no_content(),
         Ok(false) => error_response(OpError::not_found(&lang)),
         Err(e) => error_response(e),
@@ -1562,7 +1584,11 @@ async fn delete_availability_handler(
     (status = 400, body = ErrorBody),
     (status = 500, body = ErrorBody),
 ))]
-async fn post_session(State(app): State<Shared>, req: axum::extract::Request) -> Response {
+async fn post_session(
+    State(app): State<Shared>,
+    Extension(user): Extension<AuthUser>,
+    req: axum::extract::Request,
+) -> Response {
     let (headers, input): (HeaderMap, SessionInputBody) = match json_body(req).await {
         Ok(v) => v,
         Err(e) => return error_response(e),
@@ -1576,7 +1602,7 @@ async fn post_session(State(app): State<Shared>, req: axum::extract::Request) ->
         bpm: input.bpm,
         segment_id: input.segment_id,
     };
-    match log_session(&app, &req_lang(&headers), &input) {
+    match log_session(&app, user.user_id, &req_lang(&headers), &input) {
         Ok(v) => created(&Session::from(&v)),
         Err(e) => error_response(e),
     }
@@ -1588,12 +1614,22 @@ async fn post_session(State(app): State<Shared>, req: axum::extract::Request) ->
     (status = 400, body = ErrorBody),
     (status = 500, body = ErrorBody),
 ))]
-async fn post_session_skip(State(app): State<Shared>, req: axum::extract::Request) -> Response {
+async fn post_session_skip(
+    State(app): State<Shared>,
+    Extension(user): Extension<AuthUser>,
+    req: axum::extract::Request,
+) -> Response {
     let (headers, input): (HeaderMap, SkipInput) = match json_body(req).await {
         Ok(v) => v,
         Err(e) => return error_response(e),
     };
-    match mark_session(&app, &req_lang(&headers), input.piece_id, "skipped") {
+    match mark_session(
+        &app,
+        user.user_id,
+        &req_lang(&headers),
+        input.piece_id,
+        "skipped",
+    ) {
         Ok(v) => created(&Session::from(&v)),
         Err(e) => error_response(e),
     }
@@ -1607,12 +1643,13 @@ async fn post_session_skip(State(app): State<Shared>, req: axum::extract::Reques
 ))]
 async fn delete_session_handler(
     State(app): State<Shared>,
+    Extension(user): Extension<AuthUser>,
     headers: HeaderMap,
     Path(id): Path<String>,
 ) -> Response {
     let lang = req_lang(&headers);
     let parsed: i64 = id.parse().unwrap_or(0);
-    match delete_session(&app, parsed) {
+    match delete_session(&app, user.user_id, parsed) {
         Ok(true) => no_content(),
         Ok(false) => error_response(OpError::not_found(&lang)),
         Err(e) => error_response(e),
@@ -1633,12 +1670,14 @@ async fn delete_session_handler(
 ))]
 async fn get_pieces(
     State(app): State<Shared>,
+    Extension(user): Extension<AuthUser>,
     headers: HeaderMap,
     uri: axum::http::Uri,
 ) -> Response {
     let form = crate::handlers::QueryParams::parse(uri.query().unwrap_or(""));
     let data = pieces_data(
         &app,
+        user.user_id,
         &req_lang(&headers),
         form.int("audition", 0),
         form.get("kind").to_string(),
@@ -1663,11 +1702,12 @@ async fn get_pieces(
 ))]
 async fn get_piece(
     State(app): State<Shared>,
+    Extension(user): Extension<AuthUser>,
     headers: HeaderMap,
     Path(id): Path<String>,
     uri: axum::http::Uri,
 ) -> Response {
-    match piece_detail_data(&app, &headers, &id, uri.query().unwrap_or("")) {
+    match piece_detail_data(&app, user.user_id, &headers, &id, uri.query().unwrap_or("")) {
         Ok(data) => ok(&PieceDetail::from(&data)),
         Err(e) => error_response(e),
     }
@@ -1683,6 +1723,7 @@ async fn get_piece(
 ))]
 async fn put_baseline(
     State(app): State<Shared>,
+    Extension(user): Extension<AuthUser>,
     Path(id): Path<String>,
     req: axum::extract::Request,
 ) -> Response {
@@ -1690,7 +1731,13 @@ async fn put_baseline(
         Ok(v) => v,
         Err(e) => return error_response(e),
     };
-    match set_baseline(&app, &req_lang(&headers), &id, input.confidence) {
+    match set_baseline(
+        &app,
+        user.user_id,
+        &req_lang(&headers),
+        &id,
+        input.confidence,
+    ) {
         Ok(outcome) => ok(&BaselineResult::from(&outcome)),
         Err(e) => error_response(e),
     }
@@ -1706,12 +1753,13 @@ async fn put_baseline(
 ))]
 async fn post_recording(
     State(app): State<Shared>,
+    Extension(user): Extension<AuthUser>,
     headers: HeaderMap,
     Path(id): Path<String>,
     req: axum::extract::Request,
 ) -> Response {
     let lang = req_lang(&headers);
-    let piece = match app.piece_or_err(&lang, &id) {
+    let piece = match app.piece_or_err(user.user_id, &lang, &id) {
         Ok(p) => p,
         Err(e) => return error_response(e),
     };
@@ -1719,7 +1767,7 @@ async fn post_recording(
         Ok(v) => v,
         Err(e) => return error_response(e),
     };
-    match store_recording(&app, &lang, &piece, parts) {
+    match store_recording(&app, user.user_id, &lang, &piece, parts) {
         Ok(rec) => created(&Recording::from(&rec)),
         Err(e) => error_response(e),
     }
@@ -1728,12 +1776,24 @@ async fn post_recording(
 // ---------- handlers: auditions ----------
 
 /// Auditions list, upcoming in priority order, past apart.
-#[utoipa::path(get, path = "/api/auditions", responses(
+/// The default filters by the user instruments, enrolled
+/// auditions always included; `?all=true` shows every
+/// instrument.
+#[utoipa::path(get, path = "/api/auditions", params(
+    ("all" = Option<bool>, Query),
+), responses(
     (status = 200, body = AuditionsPage),
     (status = 500, body = ErrorBody),
 ))]
-async fn get_auditions(State(app): State<Shared>, headers: HeaderMap) -> Response {
-    match auditions_data(&app, &req_lang(&headers)) {
+async fn get_auditions(
+    State(app): State<Shared>,
+    Extension(user): Extension<AuthUser>,
+    headers: HeaderMap,
+    uri: axum::http::Uri,
+) -> Response {
+    let form = crate::handlers::QueryParams::parse(uri.query().unwrap_or(""));
+    let all = form.get("all") == "true";
+    match auditions_data(&app, user.user_id, &req_lang(&headers), all) {
         Ok(data) => ok(&AuditionsPage::from(&data)),
         Err(e) => error_response(e),
     }
@@ -1745,16 +1805,20 @@ async fn get_auditions(State(app): State<Shared>, headers: HeaderMap) -> Respons
     (status = 400, body = ErrorBody),
     (status = 500, body = ErrorBody),
 ))]
-async fn put_auditions_order(State(app): State<Shared>, req: axum::extract::Request) -> Response {
+async fn put_auditions_order(
+    State(app): State<Shared>,
+    Extension(user): Extension<AuthUser>,
+    req: axum::extract::Request,
+) -> Response {
     let (headers, input): (HeaderMap, OrderInput) = match json_body(req).await {
         Ok(v) => v,
         Err(e) => return error_response(e),
     };
     let lang = req_lang(&headers);
-    if let Err(e) = apply_audition_order(&app, &input.order, &db::today_str()) {
+    if let Err(e) = apply_audition_order(&app, user.user_id, &input.order, &db::today_str()) {
         return error_response(OpError::internal(&e));
     }
-    match auditions_data(&app, &lang) {
+    match auditions_data(&app, user.user_id, &lang, true) {
         Ok(data) => ok(&AuditionsPage::from(&data)),
         Err(e) => error_response(e),
     }
@@ -1768,10 +1832,11 @@ async fn put_auditions_order(State(app): State<Shared>, req: axum::extract::Requ
 ))]
 async fn get_audition(
     State(app): State<Shared>,
+    Extension(user): Extension<AuthUser>,
     headers: HeaderMap,
     Path(id): Path<String>,
 ) -> Response {
-    match audition_detail_data(&app, &req_lang(&headers), &id) {
+    match audition_detail_data(&app, user.user_id, &req_lang(&headers), &id) {
         Ok(data) => ok(&AuditionDetail::from(&data)),
         Err(e) => error_response(e),
     }
@@ -1787,6 +1852,7 @@ async fn get_audition(
 ))]
 async fn put_enrollment(
     State(app): State<Shared>,
+    Extension(user): Extension<AuthUser>,
     Path(id): Path<String>,
     req: axum::extract::Request,
 ) -> Response {
@@ -1794,7 +1860,7 @@ async fn put_enrollment(
         Ok(v) => v,
         Err(e) => return error_response(e),
     };
-    match set_enrollment(&app, &req_lang(&headers), &id, input.enrolled) {
+    match set_enrollment(&app, user.user_id, &req_lang(&headers), &id, input.enrolled) {
         Ok(c) => ok(&EnrollmentResult {
             audition: Audition::from(&c),
         }),
@@ -1810,10 +1876,11 @@ async fn put_enrollment(
 ))]
 async fn get_mock_setup(
     State(app): State<Shared>,
+    Extension(user): Extension<AuthUser>,
     headers: HeaderMap,
     Path(id): Path<String>,
 ) -> Response {
-    match mock_setup_data(&app, &req_lang(&headers), &id) {
+    match mock_setup_data(&app, user.user_id, &req_lang(&headers), &id) {
         Ok(data) => ok(&MockSetup::from(&data)),
         Err(e) => error_response(e),
     }
@@ -1829,6 +1896,7 @@ async fn get_mock_setup(
 ))]
 async fn post_mock(
     State(app): State<Shared>,
+    Extension(user): Extension<AuthUser>,
     Path(id): Path<String>,
     req: axum::extract::Request,
 ) -> Response {
@@ -1844,11 +1912,13 @@ async fn post_mock(
         count: input.count,
         record: input.record.unwrap_or(false),
     };
-    match create_mock(&app, &lang, &id, &input) {
-        Ok((_c, mock_id)) => match mock_run_data(&app, &lang, None, &mock_id.to_string()) {
-            Ok(data) => created(&MockRun::from(&data)),
-            Err(e) => error_response(e),
-        },
+    match create_mock(&app, user.user_id, &lang, &id, &input) {
+        Ok((_c, mock_id)) => {
+            match mock_run_data(&app, user.user_id, &lang, None, &mock_id.to_string()) {
+                Ok(data) => created(&MockRun::from(&data)),
+                Err(e) => error_response(e),
+            }
+        }
         Err(e) => error_response(e),
     }
 }
@@ -1861,10 +1931,11 @@ async fn post_mock(
 ))]
 async fn get_readiness(
     State(app): State<Shared>,
+    Extension(user): Extension<AuthUser>,
     headers: HeaderMap,
     Path(id): Path<String>,
 ) -> Response {
-    match readiness_data(&app, &req_lang(&headers), &id) {
+    match readiness_data(&app, user.user_id, &req_lang(&headers), &id) {
         Ok(data) => ok(&Readiness::from(&data)),
         Err(e) => error_response(e),
     }
@@ -1880,10 +1951,11 @@ async fn get_readiness(
 ))]
 async fn get_mock(
     State(app): State<Shared>,
+    Extension(user): Extension<AuthUser>,
     headers: HeaderMap,
     Path(mock_id): Path<String>,
 ) -> Response {
-    match mock_run_data(&app, &req_lang(&headers), None, &mock_id) {
+    match mock_run_data(&app, user.user_id, &req_lang(&headers), None, &mock_id) {
         Ok(data) => ok(&MockRun::from(&data)),
         Err(e) => error_response(e),
     }
@@ -1899,6 +1971,7 @@ async fn get_mock(
 ))]
 async fn post_mock_rate(
     State(app): State<Shared>,
+    Extension(user): Extension<AuthUser>,
     Path(mock_id): Path<String>,
     req: axum::extract::Request,
 ) -> Response {
@@ -1909,6 +1982,7 @@ async fn post_mock_rate(
     let lang = req_lang(&headers);
     match rate_mock_item(
         &app,
+        user.user_id,
         &lang,
         None,
         &mock_id,
@@ -1916,7 +1990,7 @@ async fn post_mock_rate(
         input.confidence,
         input.note.as_deref().unwrap_or(""),
     ) {
-        Ok((_c, id)) => match mock_run_data(&app, &lang, None, &id.to_string()) {
+        Ok((_c, id)) => match mock_run_data(&app, user.user_id, &lang, None, &id.to_string()) {
             Ok(data) => ok(&MockRun::from(&data)),
             Err(e) => error_response(e),
         },
@@ -1934,6 +2008,7 @@ async fn post_mock_rate(
 ))]
 async fn post_mock_skip(
     State(app): State<Shared>,
+    Extension(user): Extension<AuthUser>,
     Path(mock_id): Path<String>,
     req: axum::extract::Request,
 ) -> Response {
@@ -1942,8 +2017,8 @@ async fn post_mock_skip(
         Err(e) => return error_response(e),
     };
     let lang = req_lang(&headers);
-    match skip_mock_item(&app, &lang, None, &mock_id, input.item_id) {
-        Ok((_c, id)) => match mock_run_data(&app, &lang, None, &id.to_string()) {
+    match skip_mock_item(&app, user.user_id, &lang, None, &mock_id, input.item_id) {
+        Ok((_c, id)) => match mock_run_data(&app, user.user_id, &lang, None, &id.to_string()) {
             Ok(data) => ok(&MockRun::from(&data)),
             Err(e) => error_response(e),
         },
@@ -1959,10 +2034,11 @@ async fn post_mock_skip(
 ))]
 async fn delete_mock_handler(
     State(app): State<Shared>,
+    Extension(user): Extension<AuthUser>,
     headers: HeaderMap,
     Path(mock_id): Path<String>,
 ) -> Response {
-    match delete_mock(&app, &req_lang(&headers), None, &mock_id) {
+    match delete_mock(&app, user.user_id, &req_lang(&headers), None, &mock_id) {
         Ok(_) => no_content(),
         Err(e) => error_response(e),
     }
@@ -1980,12 +2056,13 @@ async fn delete_mock_handler(
 ))]
 async fn get_diary(
     State(app): State<Shared>,
+    Extension(user): Extension<AuthUser>,
     headers: HeaderMap,
     uri: axum::http::Uri,
 ) -> Response {
     let form = crate::handlers::QueryParams::parse(uri.query().unwrap_or(""));
     let page = form.get("page").parse::<i64>().unwrap_or(1);
-    match diary_data(&app, &req_lang(&headers), page, form.get("c")) {
+    match diary_data(&app, user.user_id, &req_lang(&headers), page, form.get("c")) {
         Ok(data) => ok(&Diary::from(&data)),
         Err(e) => error_response(e),
     }
@@ -1999,10 +2076,11 @@ async fn get_diary(
 ))]
 async fn get_diary_day(
     State(app): State<Shared>,
+    Extension(user): Extension<AuthUser>,
     headers: HeaderMap,
     Path(date): Path<String>,
 ) -> Response {
-    match diary_day_data(&app, &req_lang(&headers), &date) {
+    match diary_day_data(&app, user.user_id, &req_lang(&headers), &date) {
         Ok(data) => ok(&DiaryDay::from(&data)),
         Err(e) => error_response(e),
     }
@@ -2015,11 +2093,14 @@ async fn get_diary_day(
     (status = 200, body = Settings),
     (status = 500, body = ErrorBody),
 ))]
-async fn get_settings(State(app): State<Shared>, headers: HeaderMap) -> Response {
+async fn get_settings(
+    State(app): State<Shared>,
+    Extension(user): Extension<AuthUser>,
+    headers: HeaderMap,
+) -> Response {
     let lang = req_lang(&headers);
-    let choice =
-        crate::i18n::lang_choice(crate::handlers::cookie_value(&headers, "lang").as_deref());
-    match settings_data(&app, &lang, choice) {
+    let choice = language_choice(&app, user.user_id, &headers);
+    match settings_data(&app, user.user_id, &lang, choice) {
         Ok(data) => ok(&Settings::from_data(&data, &lang)),
         Err(e) => error_response(e),
     }
@@ -2032,7 +2113,11 @@ async fn get_settings(State(app): State<Shared>, headers: HeaderMap) -> Response
     (status = 400, body = ErrorBody),
     (status = 500, body = ErrorBody),
 ))]
-async fn put_settings(State(app): State<Shared>, req: axum::extract::Request) -> Response {
+async fn put_settings(
+    State(app): State<Shared>,
+    Extension(user): Extension<AuthUser>,
+    req: axum::extract::Request,
+) -> Response {
     let (headers, input): (HeaderMap, SettingsInput) = match json_body(req).await {
         Ok(v) => v,
         Err(e) => return error_response(e),
@@ -2045,12 +2130,11 @@ async fn put_settings(State(app): State<Shared>, req: axum::extract::Request) ->
         ("diff_horizon", input.diff_horizon),
         ("diff_boost", input.diff_boost),
     ];
-    if let Err(e) = save_settings(&app, &lang, &values) {
+    if let Err(e) = save_settings(&app, user.user_id, &lang, &values) {
         return error_response(e);
     }
-    let choice =
-        crate::i18n::lang_choice(crate::handlers::cookie_value(&headers, "lang").as_deref());
-    match settings_data(&app, &lang, choice) {
+    let choice = language_choice(&app, user.user_id, &headers);
+    match settings_data(&app, user.user_id, &lang, choice) {
         Ok(data) => ok(&Settings::from_data(&data, &lang)),
         Err(e) => error_response(e),
     }
@@ -2062,7 +2146,11 @@ async fn put_settings(State(app): State<Shared>, req: axum::extract::Request) ->
     (status = 400, body = ErrorBody),
     (status = 500, body = ErrorBody),
 ))]
-async fn put_language(State(_app): State<Shared>, req: axum::extract::Request) -> Response {
+async fn put_language(
+    State(app): State<Shared>,
+    Extension(user): Extension<AuthUser>,
+    req: axum::extract::Request,
+) -> Response {
     let (headers, input): (HeaderMap, LanguageInput) = match json_body(req).await {
         Ok(v) => v,
         Err(e) => return error_response(e),
@@ -2071,6 +2159,9 @@ async fn put_language(State(_app): State<Shared>, req: axum::extract::Request) -
         Ok(v) => v,
         Err(e) => return error_response(e),
     };
+    if let Err(e) = app.set_user_setting(user.user_id, "language", &input.language) {
+        return error_response(OpError::internal(&e));
+    }
     eprintln!("event language set value={}", input.language);
     let mut next = headers.clone();
     if input.language == "auto" {
@@ -2102,10 +2193,11 @@ async fn put_language(State(_app): State<Shared>, req: axum::extract::Request) -
 ))]
 async fn get_recording_audio(
     State(app): State<Shared>,
+    Extension(user): Extension<AuthUser>,
     headers: HeaderMap,
     Path(id): Path<String>,
 ) -> Response {
-    match recording_or_err(&app, &req_lang(&headers), &id) {
+    match recording_or_err(&app, user.user_id, &req_lang(&headers), &id) {
         Ok(rec) => serve_recording_file(&app, &headers, &rec),
         Err(e) => error_response(e),
     }
@@ -2119,10 +2211,11 @@ async fn get_recording_audio(
 ))]
 async fn delete_recording_handler(
     State(app): State<Shared>,
+    Extension(user): Extension<AuthUser>,
     headers: HeaderMap,
     Path(id): Path<String>,
 ) -> Response {
-    match delete_recording(&app, &req_lang(&headers), &id) {
+    match delete_recording(&app, user.user_id, &req_lang(&headers), &id) {
         Ok(_) => no_content(),
         Err(e) => error_response(e),
     }
@@ -2136,10 +2229,11 @@ async fn delete_recording_handler(
 ))]
 async fn post_recording_share(
     State(app): State<Shared>,
+    Extension(user): Extension<AuthUser>,
     headers: HeaderMap,
     Path(id): Path<String>,
 ) -> Response {
-    match share_recording(&app, &req_lang(&headers), &id) {
+    match share_recording(&app, user.user_id, &req_lang(&headers), &id) {
         Ok(rec) => ok(&ShareResult {
             recording_id: rec.id,
             share_path: format!("/share/{}", rec.share_token),
@@ -2157,10 +2251,11 @@ async fn post_recording_share(
 ))]
 async fn delete_recording_share(
     State(app): State<Shared>,
+    Extension(user): Extension<AuthUser>,
     headers: HeaderMap,
     Path(id): Path<String>,
 ) -> Response {
-    match revoke_share(&app, &req_lang(&headers), &id) {
+    match revoke_share(&app, user.user_id, &req_lang(&headers), &id) {
         Ok(_) => no_content(),
         Err(e) => error_response(e),
     }
@@ -2205,12 +2300,28 @@ fn open_api_router() -> OpenApiRouter<Shared> {
         .routes(routes!(get_recording_audio))
         .routes(routes!(delete_recording_handler))
         .routes(routes!(post_recording_share, delete_recording_share))
+        .routes(routes!(crate::auth::get_config))
+        .routes(routes!(crate::auth::get_me))
+        .routes(routes!(crate::auth::post_register))
+        .routes(routes!(crate::auth::post_resend))
+        .routes(routes!(crate::auth::post_verify))
+        .routes(routes!(crate::auth::post_login))
+        .routes(routes!(crate::auth::post_logout))
+        .routes(routes!(crate::auth::post_password_reset))
+        .routes(routes!(crate::auth::post_password_reset_confirm))
+        .routes(routes!(crate::auth::post_password_change))
+        .routes(routes!(crate::auth::put_profile_instruments))
+        .routes(routes!(crate::auth::get_instruments))
+        .routes(routes!(crate::auth::post_email_webhook))
 }
 
 /// The API routes with their state bound.
 pub fn router(app: Shared) -> axum::Router {
-    let (router, _doc) = open_api_router().with_state(app).split_for_parts();
-    router
+    let (router, _doc) = open_api_router().with_state(app.clone()).split_for_parts();
+    router.layer(axum::middleware::from_fn_with_state(
+        app,
+        crate::auth::api_guard,
+    ))
 }
 
 /// The OpenAPI document generated from the handlers.

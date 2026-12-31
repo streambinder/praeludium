@@ -339,5 +339,20 @@
   "today.suggested": "%s suggeriti",
   "today.to_declare": "Da dichiarare",
   "today.why": "Perché oggi? punteggio %s",
-  "today.x_of_y": "%d di %d"
+  "today.x_of_y": "%d di %d",
+  "auth.generic_message": "Se l'indirizzo può ricevere posta, un'email è in arrivo.",
+  "auth.password_changed": "Password aggiornata.",
+  "err.invalid_credentials": "email o password non validi",
+  "err.invalid_email": "indirizzo email non valido",
+  "err.invalid_event": "evento non valido",
+  "err.invalid_instruments": "seleziona almeno uno strumento",
+  "err.invalid_link": "link non valido o scaduto",
+  "err.invalid_signature": "firma non valida",
+  "err.mail_not_configured": "posta non configurata",
+  "err.mail_unavailable": "posta non disponibile",
+  "err.origin_forbidden": "controllo origine fallito",
+  "err.profile_incomplete": "profilo incompleto",
+  "err.registrations_disabled": "registrazioni disabilitate",
+  "err.unauthorized": "autenticazione richiesta",
+  "err.weak_password": "la password non rispetta la policy"
 }

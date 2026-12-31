@@ -15,13 +15,19 @@ import Auditions from "./Auditions";
 
 const state = vi.hoisted(() => ({
   page: null as unknown,
+  allPage: null as unknown,
+  options: [] as unknown[],
 }));
 
 vi.mock("@/client/@tanstack/react-query.gen", () => ({
-  getAuditionsOptions: () => ({
-    queryKey: ["auditions"],
-    queryFn: async () => state.page,
-  }),
+  getAuditionsOptions: (options?: { query?: { all?: boolean } }) => {
+    state.options.push(options);
+    const all = options?.query?.all === true;
+    return {
+      queryKey: ["auditions", all],
+      queryFn: async () => (all ? state.allPage : state.page),
+    };
+  },
   getAuditionsQueryKey: () => ["auditions"],
   getPiecesOptions: () => ({
     queryKey: ["pieces"],
@@ -98,6 +104,8 @@ async function render(page: AuditionsPage) {
 
 beforeEach(() => {
   setLang("it");
+  state.options = [];
+  state.allPage = null;
 });
 
 afterEach(async () => {
@@ -158,5 +166,35 @@ describe("Auditions blocks", () => {
     const text = container.textContent ?? "";
     expect(text).toContain("Nessun concorso in arrivo.");
     expect(text).not.toContain("Concorsi futuri");
+  });
+});
+
+describe("Auditions instrument filter", () => {
+  it("defaults to my instruments and toggles to all", async () => {
+    state.allPage = {
+      today: "2027-01-01",
+      upcoming: [
+        row(1, "Teatro A", "2027-02-01", true),
+        row(4, "Teatro D", "2027-04-01", false),
+      ],
+      past: [],
+    };
+    await render({
+      today: "2027-01-01",
+      upcoming: [row(1, "Teatro A", "2027-02-01", true)],
+      past: [],
+    });
+    expect(state.options).toContain(undefined);
+    expect(container.textContent).not.toContain("Teatro D");
+    const toggle = [...container.querySelectorAll("button")].find(
+      (el) => el.textContent === "Tutti gli strumenti",
+    );
+    expect(toggle).toBeTruthy();
+    await act(async () => toggle?.click());
+    await flush();
+    await flush();
+    expect(state.options).toContainEqual({ query: { all: true } });
+    expect(container.textContent).toContain("Teatro D (Fila)");
+    expect(toggle?.getAttribute("aria-pressed")).toBe("true");
   });
 });

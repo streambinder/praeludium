@@ -4,6 +4,7 @@ import {
   CalendarDays,
   Contrast,
   Library,
+  LogOut,
   Moon,
   Pause,
   Play,
@@ -18,12 +19,13 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
-import { Link, NavLink, Route, Routes } from "react-router";
+import { Link, Navigate, NavLink, Route, Routes } from "react-router";
 
 import { getSettingsOptions } from "./client/@tanstack/react-query.gen";
 import { QueryState, useLang, useTheme } from "./components/shared";
 import { Button } from "./components/ui/button";
 import { Toaster } from "./components/ui/sonner";
+import { AuthProvider, useAuth } from "./lib/auth";
 import { setLang, t } from "./lib/i18n";
 import { cycleTheme } from "./lib/theme";
 import {
@@ -48,6 +50,24 @@ const Diary = lazy(() => import("./routes/Diary"));
 const DiaryDay = lazy(() => import("./routes/DiaryDay"));
 const PieceDetail = lazy(() => import("./routes/PieceDetail"));
 const SettingsPage = lazy(() => import("./routes/Settings"));
+const LoginPage = lazy(() =>
+  import("./routes/Auth").then((m) => ({ default: m.LoginPage })),
+);
+const RegisterPage = lazy(() =>
+  import("./routes/Auth").then((m) => ({ default: m.RegisterPage })),
+);
+const PendingPage = lazy(() =>
+  import("./routes/Auth").then((m) => ({ default: m.PendingPage })),
+);
+const VerifyPage = lazy(() =>
+  import("./routes/Auth").then((m) => ({ default: m.VerifyPage })),
+);
+const ResetPage = lazy(() =>
+  import("./routes/Auth").then((m) => ({ default: m.ResetPage })),
+);
+const SetupPage = lazy(() =>
+  import("./routes/Auth").then((m) => ({ default: m.SetupPage })),
+);
 
 const SECTIONS = [
   { to: "/", key: "nav.today", icon: CalendarDays, end: true },
@@ -70,6 +90,34 @@ function ThemeToggle() {
     >
       <Icon />
     </Button>
+  );
+}
+
+function LogoutButton() {
+  const { logout } = useAuth();
+  useLang();
+  return (
+    <Button variant="ghost" size="sm" onClick={logout}>
+      <LogOut />
+      <span className="hidden sm:inline">{t("auth.logout")}</span>
+    </Button>
+  );
+}
+
+function BrandHeader({ logout }: { logout?: boolean }) {
+  return (
+    <header className="sticky top-0 z-30 -mx-4 border-b bg-background/85 px-4 backdrop-blur">
+      <div className="mx-auto flex h-14 max-w-5xl items-center gap-3">
+        <span className="flex items-center gap-2">
+          <img src="/favicon.svg" alt="" className="h-8 w-8 rounded-lg" />
+          <span className="font-display text-xl font-semibold">præludium</span>
+        </span>
+        <div className="ml-auto flex items-center gap-1">
+          {logout ? <LogoutButton /> : null}
+          <ThemeToggle />
+        </div>
+      </div>
+    </header>
   );
 }
 
@@ -116,7 +164,7 @@ function TimerBar() {
   );
 }
 
-export default function App() {
+function CompleteShell() {
   useLang();
   const settings = useQuery(getSettingsOptions());
   useEffect(() => {
@@ -153,7 +201,8 @@ export default function App() {
               </NavLink>
             ))}
           </nav>
-          <div className="ml-auto md:ml-0">
+          <div className="ml-auto flex items-center gap-1 md:ml-0">
+            <LogoutButton />
             <ThemeToggle />
           </div>
         </div>
@@ -173,6 +222,15 @@ export default function App() {
             <Route path="/diary/day/:date" element={<DiaryDay />} />
             <Route path="/diary/piece/:id" element={<PieceDetail />} />
             <Route path="/settings" element={<SettingsPage />} />
+            <Route path="/login" element={<Navigate to="/" replace />} />
+            <Route path="/register" element={<Navigate to="/" replace />} />
+            <Route path="/setup" element={<Navigate to="/" replace />} />
+            {/* Verify and reset links must work while
+                logged in: the token, not the session,
+                decides. Pending still redirects home. */}
+            <Route path="/auth/verify" element={<VerifyPage />} />
+            <Route path="/auth/reset" element={<ResetPage />} />
+            <Route path="/auth/*" element={<Navigate to="/" replace />} />
             <Route path="*" element={<Today />} />
           </Routes>
         </Suspense>
@@ -205,5 +263,73 @@ export default function App() {
         </div>
       </nav>
     </div>
+  );
+}
+
+function LandingShell() {
+  return (
+    <div className="mx-auto min-h-screen w-full max-w-5xl px-4 pb-16">
+      <BrandHeader />
+      <main>
+        <Suspense fallback={<QueryState isPending error={null} />}>
+          <Routes>
+            <Route path="/" element={<LoginPage />} />
+            <Route path="/login" element={<LoginPage />} />
+            <Route path="/register" element={<RegisterPage />} />
+            <Route path="/auth/pending" element={<PendingPage />} />
+            <Route path="/auth/verify" element={<VerifyPage />} />
+            <Route path="/auth/reset" element={<ResetPage />} />
+            <Route path="*" element={<LoginPage />} />
+          </Routes>
+        </Suspense>
+      </main>
+      <Toaster richColors position="top-center" />
+    </div>
+  );
+}
+
+function SetupShell() {
+  return (
+    <div className="mx-auto min-h-screen w-full max-w-5xl px-4 pb-16">
+      <BrandHeader logout />
+      <main>
+        <Suspense fallback={<QueryState isPending error={null} />}>
+          <Routes>
+            {/* Verify and reset links must work with an
+                incomplete profile too; every other route
+                stays on setup. */}
+            <Route path="/auth/verify" element={<VerifyPage />} />
+            <Route path="/auth/reset" element={<ResetPage />} />
+            <Route path="*" element={<SetupPage />} />
+          </Routes>
+        </Suspense>
+      </main>
+      <Toaster richColors position="top-center" />
+    </div>
+  );
+}
+
+function Shell() {
+  const { pending, me } = useAuth();
+  if (pending) {
+    return (
+      <div className="mx-auto min-h-screen w-full max-w-5xl px-4 pb-16">
+        <BrandHeader />
+        <main className="pt-6">
+          <QueryState isPending error={null} />
+        </main>
+      </div>
+    );
+  }
+  if (!me) return <LandingShell />;
+  if (!me.profile_complete) return <SetupShell />;
+  return <CompleteShell />;
+}
+
+export default function App() {
+  return (
+    <AuthProvider>
+      <Shell />
+    </AuthProvider>
   );
 }

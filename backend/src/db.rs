@@ -4,10 +4,12 @@
 //! connection pool of the previous implementation: queries are
 //! collected fully before any follow-up query runs.
 
+use crate::auth::{AuthSettings, Clock, MailSender, NoopMailer, ResendMailer};
 use crate::score::Coeffs;
 use rusqlite::{Connection, OptionalExtension, params};
+use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 pub type Result<T> = rusqlite::Result<T>;
 
@@ -35,14 +37,68 @@ pub fn ser_null_i64<S: serde::Serializer>(
 pub struct App {
     pub db: Mutex<Connection>,
     pub data_dir: PathBuf,
-    /// The user whose enrollments gate the plan. The app has
-    /// one user today, the seeded one; user switching is a
-    /// later cycle.
-    pub current_user_id: i64,
+    /// The derived authentication settings.
+    pub(crate) auth: AuthSettings,
+    /// The mail sender: Resend when the mail surface is
+    /// open, a failing stub otherwise.
+    pub(crate) mailer: Arc<dyn MailSender>,
+    /// The clock. Tests inject a manual clock.
+    pub(crate) clock: Clock,
+    /// Bounds concurrent Argon2 computations to 4.
+    pub(crate) hash_sem: Arc<tokio::sync::Semaphore>,
+    /// Random per-process key for login attempt keys when
+    /// no hash key is configured. Generated at
+    /// construction; attempt caps keyed under it reset on
+    /// restart, which is acceptable for a 15-minute cap.
+    pub(crate) fallback_hash_key: String,
 }
 
-/// The seeded user: the student whose plan this is.
-pub const SEEDED_USER_ID: i64 = 1;
+impl App {
+    /// Build the application state from the process
+    /// environment and print the startup log lines of the
+    /// settings derivation.
+    pub fn new(db: Connection, data_dir: PathBuf) -> App {
+        let env: HashMap<String, String> = crate::auth::ENV_KEYS
+            .iter()
+            .filter_map(|key| std::env::var(key).ok().map(|v| (key.to_string(), v)))
+            .collect();
+        let (settings, logs) = crate::auth::settings_from_env_map(&env);
+        for line in logs {
+            eprintln!("{line}");
+        }
+        let mailer: Arc<dyn MailSender> = match settings.mail_config() {
+            Some(config) => Arc::new(ResendMailer::new(config)),
+            None => Arc::new(NoopMailer),
+        };
+        App::with_parts(db, data_dir, settings, mailer, Arc::new(chrono::Utc::now))
+    }
+
+    /// Build the application state from explicit parts.
+    /// Tests inject settings, a recording mailer, and a
+    /// manual clock through this constructor.
+    pub(crate) fn with_parts(
+        db: Connection,
+        data_dir: PathBuf,
+        auth: AuthSettings,
+        mailer: Arc<dyn MailSender>,
+        clock: Clock,
+    ) -> App {
+        App {
+            db: Mutex::new(db),
+            data_dir,
+            auth,
+            mailer,
+            clock,
+            hash_sem: Arc::new(tokio::sync::Semaphore::new(4)),
+            fallback_hash_key: crate::auth::random_token(),
+        }
+    }
+
+    /// The current time, from the injected clock.
+    pub fn now(&self) -> chrono::DateTime<chrono::Utc> {
+        (self.clock)()
+    }
+}
 
 #[derive(Debug, Clone, Default, PartialEq, serde::Serialize)]
 pub struct Audition {
@@ -305,26 +361,21 @@ fn init_db(db: &mut Connection) -> Result<()> {
     Ok(())
 }
 
-/// Test-only helper: insert the users row a direct enrollments
-/// write needs. Production enrollment goes through the toggle
-/// handler, which ensures the row itself. The name is generic:
-/// no code reads `users.name`. It is public (not `#[cfg(test)]`)
-/// because the integration tests call it too, and `#[cfg(test)]`
-/// items are invisible to them.
-pub fn ensure_test_user(db: &Connection) -> Result<()> {
-    db.execute(
-        "INSERT OR IGNORE INTO users(id, name) VALUES(?, 'Test User')",
-        params![SEEDED_USER_ID],
-    )?;
-    Ok(())
-}
-
 /// Create the schema if it is missing, and nothing else: no data
 /// writes, no renames, no column changes. A fresh database is
 /// complete from the CREATE statements alone; an existing one is
 /// left untouched.
 fn migrate(db: &Connection) -> Result<()> {
     let stmts = [
+        "CREATE TABLE IF NOT EXISTS users(
+			id INTEGER PRIMARY KEY,
+			name TEXT NOT NULL DEFAULT '',
+			email TEXT UNIQUE,
+			password_hash TEXT,
+			email_verified_at TEXT,
+			language TEXT NOT NULL DEFAULT 'en',
+			created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+		)",
         "CREATE TABLE IF NOT EXISTS theaters(
 			id INTEGER PRIMARY KEY,
 			name TEXT NOT NULL UNIQUE,
@@ -352,6 +403,12 @@ fn migrate(db: &Connection) -> Result<()> {
         "CREATE UNIQUE INDEX IF NOT EXISTS idx_auditions_taxonomy_date
 			ON auditions(theater_id, instrument_id, role_id,
 			COALESCE(obligation_role_id, 0), audition_date)",
+        "CREATE TABLE IF NOT EXISTS audition_rounds(
+			id INTEGER PRIMARY KEY,
+			audition_id INTEGER NOT NULL REFERENCES auditions(id) ON DELETE CASCADE,
+			position INTEGER NOT NULL DEFAULT 1,
+			name TEXT NOT NULL DEFAULT ''
+		)",
         "CREATE TABLE IF NOT EXISTS pieces(
 			id INTEGER PRIMARY KEY,
 			composer TEXT NOT NULL,
@@ -363,6 +420,18 @@ fn migrate(db: &Connection) -> Result<()> {
 			difficulty INTEGER NOT NULL DEFAULT 3,
 			target_bpm INTEGER
 		)",
+        "CREATE TABLE IF NOT EXISTS segments(
+			id INTEGER PRIMARY KEY,
+			piece_id INTEGER NOT NULL REFERENCES pieces(id) ON DELETE CASCADE,
+			alias TEXT NOT NULL DEFAULT '',
+			start_kind TEXT NOT NULL DEFAULT 'start',
+			start_value TEXT NOT NULL DEFAULT '',
+			start_offset INTEGER NOT NULL DEFAULT 0,
+			end_kind TEXT NOT NULL DEFAULT 'end',
+			end_value TEXT NOT NULL DEFAULT '',
+			end_offset INTEGER NOT NULL DEFAULT 0
+		)",
+        "CREATE UNIQUE INDEX IF NOT EXISTS idx_segments_alias ON segments(piece_id, alias) WHERE alias <> ''",
         "CREATE TABLE IF NOT EXISTS piece_audition(
 			piece_id INTEGER NOT NULL REFERENCES pieces(id) ON DELETE CASCADE,
 			audition_id INTEGER NOT NULL REFERENCES auditions(id) ON DELETE CASCADE,
@@ -379,8 +448,15 @@ fn migrate(db: &Connection) -> Result<()> {
 			label TEXT NOT NULL DEFAULT '',
 			url TEXT NOT NULL
 		)",
+        "CREATE TABLE IF NOT EXISTS link_segments(
+			piece_id INTEGER NOT NULL REFERENCES pieces(id) ON DELETE CASCADE,
+			audition_id INTEGER NOT NULL REFERENCES auditions(id) ON DELETE CASCADE,
+			segment_id INTEGER NOT NULL REFERENCES segments(id) ON DELETE CASCADE,
+			PRIMARY KEY(piece_id, audition_id, segment_id)
+		)",
         "CREATE TABLE IF NOT EXISTS sessions(
 			id INTEGER PRIMARY KEY,
+			user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
 			date TEXT NOT NULL,
 			piece_id INTEGER NOT NULL REFERENCES pieces(id) ON DELETE CASCADE,
 			minutes INTEGER NOT NULL DEFAULT 0,
@@ -391,8 +467,10 @@ fn migrate(db: &Connection) -> Result<()> {
 			segment_id INTEGER REFERENCES segments(id) ON DELETE SET NULL
 		)",
         "CREATE INDEX IF NOT EXISTS idx_sessions_piece_date ON sessions(piece_id, date)",
+        "CREATE INDEX IF NOT EXISTS idx_sessions_user_date ON sessions(user_id, date)",
         "CREATE TABLE IF NOT EXISTS availability(
 			id INTEGER PRIMARY KEY,
+			user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
 			date TEXT NOT NULL,
 			start_min INTEGER NOT NULL,
 			end_min INTEGER NOT NULL,
@@ -401,12 +479,16 @@ fn migrate(db: &Connection) -> Result<()> {
 			created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
 		)",
         "CREATE INDEX IF NOT EXISTS idx_availability_date ON availability(date)",
-        "CREATE TABLE IF NOT EXISTS settings(
-			key TEXT PRIMARY KEY,
-			value TEXT NOT NULL
+        "CREATE INDEX IF NOT EXISTS idx_availability_user_date ON availability(user_id, date)",
+        "CREATE TABLE IF NOT EXISTS user_settings(
+			user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+			key TEXT NOT NULL,
+			value TEXT NOT NULL,
+			PRIMARY KEY(user_id, key)
 		)",
         "CREATE TABLE IF NOT EXISTS recordings(
 			id INTEGER PRIMARY KEY,
+			user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
 			piece_id INTEGER NOT NULL REFERENCES pieces(id) ON DELETE CASCADE,
 			mock_item_id INTEGER,
 			taken_on TEXT NOT NULL,
@@ -417,14 +499,17 @@ fn migrate(db: &Connection) -> Result<()> {
 			created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
 		)",
         "CREATE UNIQUE INDEX IF NOT EXISTS idx_recordings_share_token ON recordings(share_token) WHERE share_token IS NOT NULL",
+        "CREATE INDEX IF NOT EXISTS idx_recordings_user ON recordings(user_id)",
         "CREATE TABLE IF NOT EXISTS mocks(
 			id INTEGER PRIMARY KEY,
+			user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
 			audition_id INTEGER NOT NULL REFERENCES auditions(id) ON DELETE CASCADE,
 			round_id INTEGER REFERENCES audition_rounds(id) ON DELETE SET NULL,
 			date TEXT NOT NULL,
 			record_take INTEGER NOT NULL DEFAULT 1,
 			created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
 		)",
+        "CREATE INDEX IF NOT EXISTS idx_mocks_user ON mocks(user_id)",
         "CREATE TABLE IF NOT EXISTS mock_items(
 			id INTEGER PRIMARY KEY,
 			mock_id INTEGER NOT NULL REFERENCES mocks(id) ON DELETE CASCADE,
@@ -433,40 +518,62 @@ fn migrate(db: &Connection) -> Result<()> {
 			confidence INTEGER NOT NULL DEFAULT 0,
 			note TEXT NOT NULL DEFAULT ''
 		)",
-        "CREATE TABLE IF NOT EXISTS audition_rounds(
-			id INTEGER PRIMARY KEY,
-			audition_id INTEGER NOT NULL REFERENCES auditions(id) ON DELETE CASCADE,
-			position INTEGER NOT NULL DEFAULT 1,
-			name TEXT NOT NULL DEFAULT ''
-		)",
-        "CREATE TABLE IF NOT EXISTS segments(
-			id INTEGER PRIMARY KEY,
-			piece_id INTEGER NOT NULL REFERENCES pieces(id) ON DELETE CASCADE,
-			alias TEXT NOT NULL DEFAULT '',
-			start_kind TEXT NOT NULL DEFAULT 'start',
-			start_value TEXT NOT NULL DEFAULT '',
-			start_offset INTEGER NOT NULL DEFAULT 0,
-			end_kind TEXT NOT NULL DEFAULT 'end',
-			end_value TEXT NOT NULL DEFAULT '',
-			end_offset INTEGER NOT NULL DEFAULT 0
-		)",
-        "CREATE UNIQUE INDEX IF NOT EXISTS idx_segments_alias ON segments(piece_id, alias) WHERE alias <> ''",
-        "CREATE TABLE IF NOT EXISTS link_segments(
-			piece_id INTEGER NOT NULL REFERENCES pieces(id) ON DELETE CASCADE,
-			audition_id INTEGER NOT NULL REFERENCES auditions(id) ON DELETE CASCADE,
-			segment_id INTEGER NOT NULL REFERENCES segments(id) ON DELETE CASCADE,
-			PRIMARY KEY(piece_id, audition_id, segment_id)
-		)",
-        "CREATE TABLE IF NOT EXISTS users(
-			id INTEGER PRIMARY KEY,
-			name TEXT NOT NULL
-		)",
         "CREATE TABLE IF NOT EXISTS enrollments(
 			user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
 			audition_id INTEGER NOT NULL REFERENCES auditions(id) ON DELETE CASCADE,
 			weight INTEGER NOT NULL DEFAULT 3,
 			PRIMARY KEY(user_id, audition_id)
 		)",
+        "CREATE TABLE IF NOT EXISTS user_instruments(
+			user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+			instrument_id INTEGER NOT NULL REFERENCES instruments(id) ON DELETE CASCADE,
+			PRIMARY KEY(user_id, instrument_id)
+		)",
+        "CREATE TABLE IF NOT EXISTS pending_registrations(
+			email TEXT PRIMARY KEY,
+			password_hash TEXT NOT NULL,
+			language TEXT NOT NULL,
+			created_at TEXT NOT NULL,
+			expires_at TEXT NOT NULL
+		)",
+        "CREATE TABLE IF NOT EXISTS email_tokens(
+			id INTEGER PRIMARY KEY AUTOINCREMENT,
+			email TEXT NOT NULL,
+			purpose TEXT NOT NULL CHECK (purpose IN ('verify', 'reset')),
+			token_hash TEXT NOT NULL UNIQUE,
+			created_at TEXT NOT NULL,
+			expires_at TEXT NOT NULL,
+			used_at TEXT
+		)",
+        "CREATE INDEX IF NOT EXISTS idx_email_tokens_email ON email_tokens(email, purpose)",
+        "CREATE TABLE IF NOT EXISTS login_sessions(
+			token_hash TEXT PRIMARY KEY,
+			user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+			created_at TEXT NOT NULL,
+			expires_at TEXT NOT NULL
+		)",
+        "CREATE INDEX IF NOT EXISTS idx_login_sessions_user ON login_sessions(user_id)",
+        "CREATE TABLE IF NOT EXISTS email_send_ledger(
+			id INTEGER PRIMARY KEY,
+			address_key TEXT NOT NULL,
+			ip_key TEXT NOT NULL,
+			sent_at TEXT NOT NULL
+		)",
+        "CREATE INDEX IF NOT EXISTS idx_email_send_ledger_address ON email_send_ledger(address_key, sent_at)",
+        "CREATE INDEX IF NOT EXISTS idx_email_send_ledger_ip ON email_send_ledger(ip_key, sent_at)",
+        "CREATE INDEX IF NOT EXISTS idx_email_send_ledger_sent ON email_send_ledger(sent_at)",
+        "CREATE TABLE IF NOT EXISTS email_suppressions(
+			address_key TEXT PRIMARY KEY,
+			reason TEXT NOT NULL,
+			created_at TEXT NOT NULL
+		)",
+        "CREATE TABLE IF NOT EXISTS auth_attempts(
+			id INTEGER PRIMARY KEY,
+			address_key TEXT NOT NULL,
+			ip_key TEXT NOT NULL,
+			attempted_at TEXT NOT NULL
+		)",
+        "CREATE INDEX IF NOT EXISTS idx_auth_attempts_pair ON auth_attempts(address_key, ip_key, attempted_at)",
     ];
     for s in stmts {
         db.execute_batch(s)?;
@@ -538,11 +645,11 @@ pub fn scan_audition(row: &rusqlite::Row) -> Result<Audition> {
 }
 
 impl App {
-    fn conn(&self) -> std::sync::MutexGuard<'_, Connection> {
+    pub(crate) fn conn(&self) -> std::sync::MutexGuard<'_, Connection> {
         self.db.lock().unwrap_or_else(|p| p.into_inner())
     }
 
-    pub fn list_auditions(&self, today: &str) -> Result<Vec<Audition>> {
+    pub fn list_auditions(&self, user_id: i64, today: &str) -> Result<Vec<Audition>> {
         let q = "SELECT a.id, t.short_name, i.name, r.name, o.name,
 			t.name, t.city, a.audition_date, COALESCE(e.weight, 0),
 			a.audition_date < ?2, e.user_id IS NOT NULL
@@ -556,12 +663,17 @@ impl App {
         let db = self.conn();
         let mut stmt = db.prepare(q)?;
         let rows = stmt
-            .query_map(params![self.current_user_id, today], scan_audition)?
+            .query_map(params![user_id, today], scan_audition)?
             .collect::<Result<Vec<_>>>()?;
         Ok(rows)
     }
 
-    pub fn piece_auditions(&self, piece_id: i64, today: &str) -> Result<Vec<Audition>> {
+    pub fn piece_auditions(
+        &self,
+        user_id: i64,
+        piece_id: i64,
+        today: &str,
+    ) -> Result<Vec<Audition>> {
         let db = self.conn();
         let mut stmt = db.prepare(
             "SELECT a.id, t.short_name, i.name, r.name, o.name,
@@ -579,7 +691,7 @@ impl App {
 			WHERE pc.piece_id = ?1 ORDER BY a.audition_date",
         )?;
         let mut rows = stmt
-            .query_map(params![piece_id, self.current_user_id, today], |row| {
+            .query_map(params![piece_id, user_id, today], |row| {
                 let mut audition = scan_audition(row)?;
                 audition.note = row.get(11)?;
                 audition.round_id = row.get(12)?;
@@ -760,7 +872,13 @@ impl App {
     /// Return the pieces matching the filters; query is a free-text
     /// search over every text field of the piece (composer, work,
     /// movement, kind) plus its audition names and excerpts.
-    pub fn list_pieces(&self, audition_id: i64, kind: &str, query: &str) -> Result<Vec<Piece>> {
+    pub fn list_pieces(
+        &self,
+        user_id: i64,
+        audition_id: i64,
+        kind: &str,
+        query: &str,
+    ) -> Result<Vec<Piece>> {
         let mut q = String::from(
             "SELECT DISTINCT p.id, p.composer, p.work, p.movement, p.kind, p.difficulty,
 			p.target_bpm FROM pieces p",
@@ -806,14 +924,14 @@ impl App {
         };
         let today = today_str();
         for piece in &mut pieces {
-            let cs = self.piece_auditions(piece.id, &today)?;
+            let cs = self.piece_auditions(user_id, piece.id, &today)?;
             piece.has_active = cs.iter().any(|c| c.date >= today);
             piece.auditions = cs;
         }
         Ok(pieces)
     }
 
-    pub fn get_piece(&self, id: i64) -> Result<Piece> {
+    pub fn get_piece(&self, user_id: i64, id: i64) -> Result<Piece> {
         let mut piece = {
             let db = self.conn();
             db.query_row(
@@ -823,7 +941,7 @@ impl App {
                 scan_piece,
             )?
         };
-        piece.auditions = self.piece_auditions(id, &today_str())?;
+        piece.auditions = self.piece_auditions(user_id, id, &today_str())?;
         Ok(piece)
     }
 
@@ -833,19 +951,19 @@ impl App {
     /// it closes the day. A baseline declaration of 0 counts as
     /// rated; rated=false only when the piece has no valuation
     /// at all.
-    pub fn latest_confidence(&self, piece_id: i64) -> Result<(f64, bool)> {
+    pub fn latest_confidence(&self, user_id: i64, piece_id: i64) -> Result<(f64, bool)> {
         let found: Option<Option<i64>> = self
             .conn()
             .query_row(
                 "SELECT confidence FROM (
 					SELECT confidence, date, 0 AS prio, id FROM sessions
-					WHERE piece_id=? AND (confidence>0 OR note='baseline')
+					WHERE user_id=? AND piece_id=? AND (confidence>0 OR note='baseline')
 					UNION ALL
 					SELECT mi.confidence, m.date, 1, mi.id FROM mock_items mi
 					JOIN mocks m ON m.id = mi.mock_id
-					WHERE mi.piece_id=? AND mi.confidence>0
+					WHERE m.user_id=? AND mi.piece_id=? AND mi.confidence>0
 				) ORDER BY date DESC, prio DESC, id DESC LIMIT 1",
-                params![piece_id, piece_id],
+                params![user_id, piece_id, user_id, piece_id],
                 |row| row.get(0),
             )
             .optional()?;
@@ -857,18 +975,18 @@ impl App {
 
     /// The most recent day the piece was played: a session with
     /// real study time or a rated mock item. "" when never.
-    pub fn last_practice_date(&self, piece_id: i64) -> Result<String> {
+    pub fn last_practice_date(&self, user_id: i64, piece_id: i64) -> Result<String> {
         let found: Option<String> = self
             .conn()
             .query_row(
                 "SELECT MAX(date) FROM (
-					SELECT date FROM sessions WHERE piece_id=? AND minutes>0
+					SELECT date FROM sessions WHERE user_id=? AND piece_id=? AND minutes>0
 					UNION ALL
 					SELECT m.date FROM mock_items mi
 					JOIN mocks m ON m.id = mi.mock_id
-					WHERE mi.piece_id=? AND mi.confidence>0
+					WHERE m.user_id=? AND mi.piece_id=? AND mi.confidence>0
 				)",
-                params![piece_id, piece_id],
+                params![user_id, piece_id, user_id, piece_id],
                 |row| row.get(0),
             )
             .optional()?
@@ -878,8 +996,13 @@ impl App {
 
     /// Days since the last session with minutes>0; None when the
     /// piece was never practiced (the caller uses the default of 30).
-    pub fn days_since_practice(&self, piece_id: i64, today: &str) -> Result<Option<i64>> {
-        let last = self.last_practice_date(piece_id)?;
+    pub fn days_since_practice(
+        &self,
+        user_id: i64,
+        piece_id: i64,
+        today: &str,
+    ) -> Result<Option<i64>> {
+        let last = self.last_practice_date(user_id, piece_id)?;
         if last.is_empty() {
             return Ok(None);
         }
@@ -888,13 +1011,13 @@ impl App {
     }
 
     /// Summarize today's sessions for a piece.
-    pub fn today_mark(&self, piece_id: i64, today: &str) -> Result<TodayMark> {
+    pub fn today_mark(&self, user_id: i64, piece_id: i64, today: &str) -> Result<TodayMark> {
         let db = self.conn();
         let mut stmt = db.prepare(
-            "SELECT minutes, confidence, note FROM sessions WHERE piece_id=? AND date=?",
+            "SELECT minutes, confidence, note FROM sessions WHERE user_id=? AND piece_id=? AND date=?",
         )?;
         let rows = stmt
-            .query_map(params![piece_id, today], |row| {
+            .query_map(params![user_id, piece_id, today], |row| {
                 Ok((
                     row.get::<_, i64>(0)?,
                     row.get::<_, i64>(1)?,
@@ -918,14 +1041,14 @@ impl App {
         Ok(mark)
     }
 
-    pub fn availability_for(&self, date: &str) -> Result<Vec<Availability>> {
+    pub fn availability_for(&self, user_id: i64, date: &str) -> Result<Vec<Availability>> {
         let db = self.conn();
         let mut stmt = db.prepare(
             "SELECT id, date, start_min, end_min, label, kind FROM availability
-			WHERE date=? ORDER BY start_min",
+			WHERE user_id=? AND date=? ORDER BY start_min",
         )?;
         let rows = stmt
-            .query_map(params![date], |row| {
+            .query_map(params![user_id, date], |row| {
                 Ok(Availability {
                     id: row.get(0)?,
                     date: row.get(1)?,
@@ -939,7 +1062,7 @@ impl App {
         Ok(rows)
     }
 
-    pub fn get_coeffs(&self) -> Result<Coeffs> {
+    pub fn get_coeffs(&self, user_id: i64) -> Result<Coeffs> {
         let mut c = Coeffs::default();
         let db = self.conn();
         for (key, slot) in [
@@ -951,8 +1074,8 @@ impl App {
         ] {
             let found: Option<String> = db
                 .query_row(
-                    "SELECT value FROM settings WHERE key=?",
-                    params![key],
+                    "SELECT value FROM user_settings WHERE user_id=? AND key=?",
+                    params![user_id, key],
                     |row| row.get(0),
                 )
                 .optional()?;
@@ -966,11 +1089,27 @@ impl App {
         Ok(c)
     }
 
-    pub fn set_coeff(&self, key: &str, v: f64) -> Result<()> {
+    pub fn set_coeff(&self, user_id: i64, key: &str, v: f64) -> Result<()> {
+        self.set_user_setting(user_id, key, &fmt_g(v))
+    }
+
+    /// One per-user setting value, when present.
+    pub fn user_setting(&self, user_id: i64, key: &str) -> Result<Option<String>> {
+        self.conn()
+            .query_row(
+                "SELECT value FROM user_settings WHERE user_id=? AND key=?",
+                params![user_id, key],
+                |row| row.get(0),
+            )
+            .optional()
+    }
+
+    /// Write one per-user setting value.
+    pub fn set_user_setting(&self, user_id: i64, key: &str, value: &str) -> Result<()> {
         self.conn().execute(
-            "INSERT INTO settings(key,value) VALUES(?,?)
-			ON CONFLICT(key) DO UPDATE SET value=excluded.value",
-            params![key, fmt_g(v)],
+            "INSERT INTO user_settings(user_id, key, value) VALUES(?,?,?)
+			ON CONFLICT(user_id, key) DO UPDATE SET value=excluded.value",
+            params![user_id, key, value],
         )?;
         Ok(())
     }
@@ -1012,18 +1151,20 @@ pub fn fmt_g(v: f64) -> String {
 mod tests {
     use super::*;
 
+    /// The fixture user id in a fresh test database.
+    const UID: i64 = 1;
+
     fn test_app() -> App {
-        App {
-            db: Mutex::new(open_memory().unwrap()),
-            data_dir: PathBuf::from("/tmp"),
-            current_user_id: SEEDED_USER_ID,
+        {
+            let app = crate::test_support::test_app();
+            crate::test_support::fixture(&app);
+            app
         }
     }
 
     #[test]
     fn migrate_creates_the_schema_and_is_idempotent() {
-        let app = test_app();
-        let db = app.conn();
+        let db = open_memory().unwrap();
         for table in [
             "theaters",
             "instruments",
@@ -1033,7 +1174,7 @@ mod tests {
             "piece_audition",
             "sessions",
             "availability",
-            "settings",
+            "user_settings",
             "recordings",
             "mocks",
             "mock_items",
@@ -1043,6 +1184,13 @@ mod tests {
             "link_segments",
             "users",
             "enrollments",
+            "pending_registrations",
+            "email_tokens",
+            "login_sessions",
+            "user_instruments",
+            "email_send_ledger",
+            "email_suppressions",
+            "auth_attempts",
         ] {
             assert!(table_exists(&db, table).unwrap(), "missing {table}");
         }
@@ -1070,14 +1218,22 @@ mod tests {
         let cols = table_columns(&db, "sessions").unwrap();
         assert!(cols.contains("bpm"));
         assert!(cols.contains("segment_id"));
+        assert!(cols.contains("user_id"));
+        for table in ["mocks", "availability", "recordings"] {
+            let cols = table_columns(&db, table).unwrap();
+            assert!(cols.contains("user_id"), "{table} lacks user_id");
+        }
+        let cols = table_columns(&db, "users").unwrap();
+        for col in ["email", "password_hash", "email_verified_at", "language"] {
+            assert!(cols.contains(col), "users lacks {col}");
+        }
+        assert!(!table_exists(&db, "settings").unwrap());
         // Migrate writes no data: a fresh database holds zero users rows.
         let users: i64 = db
             .query_row("SELECT COUNT(*) FROM users", [], |row| row.get(0))
             .unwrap();
         assert_eq!(users, 0);
-        drop(db);
         // A second migration pass changes nothing.
-        let db = app.conn();
         migrate(&db).unwrap();
     }
 
@@ -1106,7 +1262,7 @@ mod tests {
             .unwrap();
             pid
         };
-        let links = app.piece_auditions(pid, "2026-11-25").unwrap();
+        let links = app.piece_auditions(UID, pid, "2026-11-25").unwrap();
         assert_eq!(links.len(), 1);
         assert_eq!(links[0].cluster, None);
     }
@@ -1134,12 +1290,8 @@ mod tests {
             db.last_insert_rowid()
         };
         // Reopening runs migrate again: no enrollment may appear.
-        let app = App {
-            db: Mutex::new(open_db(&path).unwrap()),
-            data_dir: PathBuf::from("/tmp"),
-            current_user_id: SEEDED_USER_ID,
-        };
-        let auditions = app.list_auditions("2026-10-20").unwrap();
+        let app = crate::test_support::app_with_db(open_db(&path).unwrap(), PathBuf::from("/tmp"));
+        let auditions = app.list_auditions(UID, "2026-10-20").unwrap();
         let venezia = auditions
             .iter()
             .find(|a| a.id == inserted_id)
@@ -1167,7 +1319,7 @@ mod tests {
     #[test]
     fn taxonomy_derives_names_and_weight_is_per_user() {
         let app = test_app();
-        let auditions = app.list_auditions("2026-01-01").unwrap();
+        let auditions = app.list_auditions(UID, "2026-01-01").unwrap();
         let names: Vec<&str> = auditions.iter().map(|a| a.name.as_str()).collect();
         assert_eq!(
             names,
@@ -1190,10 +1342,9 @@ mod tests {
         // Enrollment carries the default weight 3 for this user.
         {
             let db = app.conn();
-            ensure_test_user(&db).unwrap();
             db.execute(
                 "INSERT INTO enrollments(user_id, audition_id) VALUES(?, 1)",
-                params![SEEDED_USER_ID],
+                params![UID],
             )
             .unwrap();
             // The taxonomy and date identify an audition: the
@@ -1225,7 +1376,7 @@ mod tests {
                 .is_err()
             );
         }
-        let auditions = app.list_auditions("2026-01-01").unwrap();
+        let auditions = app.list_auditions(UID, "2026-01-01").unwrap();
         let cecilia = auditions.iter().find(|a| a.id == 1).unwrap();
         assert!(cecilia.enrolled);
         assert_eq!(cecilia.weight, 3);
@@ -1332,7 +1483,7 @@ mod tests {
             .unwrap();
             (aid, pid)
         };
-        let pieces = app.list_pieces(0, "", "hayd").unwrap();
+        let pieces = app.list_pieces(UID, 0, "", "hayd").unwrap();
         let mine: Vec<_> = pieces
             .iter()
             .filter(|p| p.work == "Concerto in Do")
@@ -1340,8 +1491,8 @@ mod tests {
         assert_eq!(mine.len(), 1);
         assert_eq!(mine[0].composer, "Haydn");
         assert_eq!(mine[0].auditions.len(), 1);
-        assert_eq!(app.list_pieces(0, "", "zzz").unwrap().len(), 0);
-        let piece = app.get_piece(pid).unwrap();
+        assert_eq!(app.list_pieces(UID, 0, "", "zzz").unwrap().len(), 0);
+        let piece = app.get_piece(UID, pid).unwrap();
         assert_eq!(piece.auditions[0].name, "Santa Cecilia: Cello (Fila)");
     }
 
@@ -1354,17 +1505,20 @@ mod tests {
                 .unwrap();
             let pid = db.last_insert_rowid();
             db.execute(
-                "INSERT INTO sessions(date, piece_id, minutes, confidence) VALUES('2026-10-10', ?, 30, 4)",
+                "INSERT INTO sessions(user_id, date, piece_id, minutes, confidence) VALUES(1, '2026-10-10', ?, 30, 4)",
                 params![pid],
             )
             .unwrap();
             pid
         };
-        let (conf, rated) = app.latest_confidence(pid).unwrap();
+        let (conf, rated) = app.latest_confidence(UID, pid).unwrap();
         assert!(rated && (conf - 4.0).abs() < f64::EPSILON);
-        assert_eq!(app.last_practice_date(pid).unwrap(), "2026-10-10");
-        assert_eq!(app.days_since_practice(pid, "2026-10-15").unwrap(), Some(5));
-        let mark = app.today_mark(pid, "2026-10-10").unwrap();
+        assert_eq!(app.last_practice_date(UID, pid).unwrap(), "2026-10-10");
+        assert_eq!(
+            app.days_since_practice(UID, pid, "2026-10-15").unwrap(),
+            Some(5)
+        );
+        let mark = app.today_mark(UID, pid, "2026-10-10").unwrap();
         assert_eq!(mark.logged, 30);
         assert!(mark.practiced);
     }
@@ -1372,10 +1526,10 @@ mod tests {
     #[test]
     fn coeffs_default_and_override() {
         let app = test_app();
-        let c = app.get_coeffs().unwrap();
+        let c = app.get_coeffs(UID).unwrap();
         assert_eq!(c, Coeffs::default());
-        app.set_coeff("urgency_k", 3.5).unwrap();
-        let c = app.get_coeffs().unwrap();
+        app.set_coeff(UID, "urgency_k", 3.5).unwrap();
+        let c = app.get_coeffs(UID).unwrap();
         assert!((c.urgency_k - 3.5).abs() < f64::EPSILON);
         assert_eq!(fmt_g(2.0), "2");
         assert_eq!(fmt_g(0.075), "0.075");

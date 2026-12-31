@@ -19,6 +19,7 @@ import {
   useLang,
 } from "@/components/shared";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import {
   dropIndex,
@@ -43,7 +44,11 @@ interface DragState {
 export default function Auditions() {
   useLang();
   const queryClient = useQueryClient();
-  const query = useQuery(getAuditionsOptions());
+  const [allInstruments, setAllInstruments] = useState(false);
+  const auditionsOptions = allInstruments
+    ? getAuditionsOptions({ query: { all: true } })
+    : getAuditionsOptions();
+  const query = useQuery(auditionsOptions);
   const data = query.data;
 
   const [draggingId, setDraggingId] = useState<number | null>(null);
@@ -86,7 +91,7 @@ export default function Auditions() {
       })),
       ...unenrolled,
     ];
-    queryClient.setQueryData<AuditionsPage>(getAuditionsQueryKey(), {
+    queryClient.setQueryData<AuditionsPage>(auditionsOptions.queryKey, {
       ...data,
       upcoming,
     });
@@ -320,6 +325,27 @@ export default function Auditions() {
       <p className="mb-4 text-sm text-muted-foreground">
         {t("auditions.drag_hint")}
       </p>
+
+      <fieldset className="mb-4 flex gap-2" aria-label={t("nav.auditions")}>
+        <Button
+          type="button"
+          size="sm"
+          variant={allInstruments ? "outline" : "default"}
+          aria-pressed={!allInstruments}
+          onClick={() => setAllInstruments(false)}
+        >
+          {t("auditions.my_instruments")}
+        </Button>
+        <Button
+          type="button"
+          size="sm"
+          variant={allInstruments ? "default" : "outline"}
+          aria-pressed={allInstruments}
+          onClick={() => setAllInstruments(true)}
+        >
+          {t("auditions.all_instruments")}
+        </Button>
+      </fieldset>
 
       {orderMutation.isError ? (
         <div

@@ -3,13 +3,18 @@ import { useState } from "react";
 import { Link } from "react-router";
 
 import {
+  getAuditionsQueryKey,
+  getMeQueryKey,
   getSettingsOptions,
   getSettingsQueryKey,
+  postPasswordChangeMutation,
   putLanguageMutation,
+  putProfileInstrumentsMutation,
   putSettingsMutation,
 } from "@/client/@tanstack/react-query.gen";
 import type { Coeffs, Settings as SettingsData } from "@/client/types.gen";
 import { AuditionCard } from "@/components/cards";
+import { InstrumentSelector } from "@/components/instruments";
 import {
   errorMessage,
   PageHead,
@@ -21,6 +26,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input, Label, Select } from "@/components/ui/input";
+import { useAuth } from "@/lib/auth";
 import { fmtNum, LANGS, setLang, t, tn } from "@/lib/i18n";
 
 const LANGUAGE_NAMES: Record<string, string> = {
@@ -155,6 +161,149 @@ function LanguageForm({
   );
 }
 
+function PasswordForm({
+  pending,
+  onSave,
+}: {
+  pending: boolean;
+  onSave: (current: string, next: string) => void;
+}) {
+  const [current, setCurrent] = useState("");
+  const [next, setNext] = useState("");
+  return (
+    <form
+      className="space-y-4"
+      onSubmit={(event) => {
+        event.preventDefault();
+        onSave(current, next);
+      }}
+    >
+      <div className="space-y-2">
+        <Label htmlFor="settings-current-password">
+          {t("auth.current_password")}
+        </Label>
+        <Input
+          id="settings-current-password"
+          type="password"
+          autoComplete="current-password"
+          required
+          value={current}
+          onChange={(event) => setCurrent(event.target.value)}
+        />
+      </div>
+      <div className="space-y-2">
+        <Label htmlFor="settings-new-password">{t("auth.new_password")}</Label>
+        <Input
+          id="settings-new-password"
+          type="password"
+          autoComplete="new-password"
+          required
+          value={next}
+          onChange={(event) => setNext(event.target.value)}
+        />
+        <p className="text-sm text-muted-foreground">
+          {t("auth.password_hint")}
+        </p>
+      </div>
+      <Button
+        type="submit"
+        disabled={pending}
+        className="min-h-11 w-full sm:w-auto"
+      >
+        {t("settings.password_title")}
+      </Button>
+    </form>
+  );
+}
+
+function AccountSection() {
+  useLang();
+  const { me, logout } = useAuth();
+  const queryClient = useQueryClient();
+  const saveInstruments = useMutation({
+    ...putProfileInstrumentsMutation(),
+    onSuccess: (data) => {
+      queryClient.setQueryData(getMeQueryKey(), data);
+      void queryClient.invalidateQueries({ queryKey: getAuditionsQueryKey() });
+      toastSuccess("toast.instruments_saved");
+    },
+    onError: toastFailure,
+  });
+  const changePassword = useMutation({
+    ...postPasswordChangeMutation(),
+    onSuccess: () => toastSuccess("auth.password_changed"),
+    onError: toastFailure,
+  });
+  if (!me) return null;
+  const mutationError = saveInstruments.error ?? changePassword.error;
+  return (
+    <>
+      <Card>
+        <CardHeader>
+          <CardTitle>{t("settings.account_title")}</CardTitle>
+          <p className="text-sm text-muted-foreground">{me.email}</p>
+        </CardHeader>
+        <CardContent>
+          <Button
+            type="button"
+            variant="outline"
+            className="min-h-11"
+            onClick={logout}
+          >
+            {t("auth.logout")}
+          </Button>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>{t("settings.instruments_title")}</CardTitle>
+          <p className="text-sm text-muted-foreground">
+            {t("settings.instruments_note")}
+          </p>
+        </CardHeader>
+        <CardContent>
+          <InstrumentSelector
+            key={me.instruments.map((i) => i.id).join(",")}
+            initial={me.instruments.map((i) => i.id)}
+            pending={saveInstruments.isPending}
+            submitLabel={t("common.save")}
+            onSave={(instrumentIds) =>
+              saveInstruments.mutate({
+                body: { instrument_ids: instrumentIds },
+              })
+            }
+          />
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>{t("settings.password_title")}</CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          {mutationError ? (
+            <div
+              role="alert"
+              className="rounded-md border border-destructive/40 bg-card p-3 text-sm"
+            >
+              {errorMessage(mutationError)}
+            </div>
+          ) : null}
+          <PasswordForm
+            pending={changePassword.isPending}
+            onSave={(current, next) =>
+              changePassword.mutate({
+                body: { current_password: current, new_password: next },
+              })
+            }
+          />
+        </CardContent>
+      </Card>
+    </>
+  );
+}
+
 export default function Settings() {
   useLang();
   const queryClient = useQueryClient();
@@ -199,6 +348,8 @@ export default function Settings() {
           {errorMessage(mutationError)}
         </div>
       ) : null}
+
+      <AccountSection />
 
       <Card>
         <CardHeader>

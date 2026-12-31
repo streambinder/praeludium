@@ -3,22 +3,27 @@
 
 use axum::body::Body;
 use axum::http::{Request, StatusCode, header};
-use praeludium::db::{App, open_memory, today_str};
+use praeludium::db::{App, today_str};
 use praeludium::handlers::router;
+use praeludium::test_support::{FIXTURE_COOKIE, fixture, test_app_with};
+use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
 use tower::ServiceExt;
 
 static COUNTER: AtomicU64 = AtomicU64::new(0);
 
 fn test_app() -> (axum::Router, Arc<App>) {
     let n = COUNTER.fetch_add(1, Ordering::SeqCst);
-    let app = Arc::new(App {
-        db: Mutex::new(open_memory().unwrap()),
-        data_dir: std::env::temp_dir()
-            .join(format!("praeludium-api-test-{}-{n}", std::process::id())),
-        current_user_id: praeludium::db::SEEDED_USER_ID,
-    });
+    let app = Arc::new(test_app_with(
+        praeludium::auth::AuthSettings {
+            registrations_override: Some(true),
+            ..Default::default()
+        },
+        praeludium::test_support::FakeMailer::new(),
+        std::sync::Arc::new(chrono::Utc::now),
+        std::env::temp_dir().join(format!("praeludium-api-test-{}-{n}", std::process::id())),
+    ));
+    fixture(&app);
     let r = router(app.clone());
     (r, app)
 }
@@ -52,7 +57,6 @@ fn seed_audition_piece(app: &App) -> (i64, i64) {
     )
     .unwrap();
     let audition_id = db.last_insert_rowid();
-    praeludium::db::ensure_test_user(&db).unwrap();
     db.execute(
         "INSERT INTO enrollments(user_id, audition_id, weight) VALUES(1,?,3)",
         rusqlite::params![audition_id],
@@ -76,6 +80,9 @@ fn req(method: &str, path: &str) -> Request<Body> {
     Request::builder()
         .method(method)
         .uri(path)
+        .header(header::HOST, "localhost")
+        .header(header::ORIGIN, "http://localhost")
+        .header(header::COOKIE, FIXTURE_COOKIE)
         .body(Body::empty())
         .unwrap()
 }
@@ -84,6 +91,9 @@ fn json_req(method: &str, path: &str, body: &str) -> Request<Body> {
     Request::builder()
         .method(method)
         .uri(path)
+        .header(header::HOST, "localhost")
+        .header(header::ORIGIN, "http://localhost")
+        .header(header::COOKIE, FIXTURE_COOKIE)
         .header(header::CONTENT_TYPE, "application/json")
         .body(Body::from(body.to_string()))
         .unwrap()
@@ -692,6 +702,9 @@ async fn recording_flow() {
         Request::builder()
             .method("POST")
             .uri(path)
+            .header(header::HOST, "localhost")
+            .header(header::ORIGIN, "http://localhost")
+            .header(header::COOKIE, FIXTURE_COOKIE)
             .header(header::CONTENT_TYPE, content_type)
             .body(Body::from(body))
             .unwrap()
@@ -752,6 +765,7 @@ async fn recording_flow() {
             Request::builder()
                 .method("GET")
                 .uri(format!("/api/recordings/{rec_id}/audio"))
+                .header(header::COOKIE, FIXTURE_COOKIE)
                 .header(header::RANGE, "bytes=0-3")
                 .body(Body::empty())
                 .unwrap(),
@@ -798,7 +812,7 @@ fn openapi_document_matches_committed() {
         .values()
         .map(|methods| methods.as_object().unwrap().len())
         .sum();
-    assert_eq!(operations, 30);
+    assert_eq!(operations, 43);
     assert!(generated["components"]["schemas"]["Today"].is_object());
     assert!(generated["components"]["schemas"]["ErrorBody"].is_object());
 }
