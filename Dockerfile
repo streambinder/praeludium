@@ -1,5 +1,5 @@
 # ---- app build ----
-FROM node:24-alpine AS app
+FROM node:26-alpine AS app
 WORKDIR /app
 COPY app/package.json app/package-lock.json ./
 RUN npm ci
