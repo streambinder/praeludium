@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 
 import { getDiaryOptions } from "@/client/@tanstack/react-query.gen";
-import type { PrepTile, StatRow } from "@/client/types.gen";
+import type { DistBand, PrepTile, StatRow } from "@/client/types.gen";
 import { AuditionChip, auditionTitle, prepColor } from "@/components/cards";
 import { BarChart, LineChart } from "@/components/charts";
 import { Empty, PageHead, QueryState, useLang } from "@/components/shared";
@@ -18,6 +18,20 @@ import { cn } from "@/lib/utils";
 export function dur(minutes: number): string {
   if (minutes < 60) return `${minutes}m`;
   return `${Math.floor(minutes / 60)}:${String(minutes % 60).padStart(2, "0")}h`;
+}
+
+/** The value label of a statistic row, from its structured numbers. */
+export function statValue(row: StatRow, kind: "time" | "coverage"): string {
+  if (kind === "coverage") {
+    return `${row.touched}/${row.total} · ${row.pct}%`;
+  }
+  return dur(row.minutes);
+}
+
+/** The range label of a distribution band, from its minute edges. */
+function bandLabel(band: DistBand): string {
+  if (band.minMinutes === 0) return `< ${dur(band.maxMinutes)}`;
+  return `${dur(band.minMinutes)}–${dur(band.maxMinutes)}`;
 }
 
 function PrepMap({
@@ -95,7 +109,13 @@ function PrepMap({
   );
 }
 
-function StatRows({ rows }: { rows: StatRow[] }) {
+function StatRows({
+  rows,
+  kind,
+}: {
+  rows: StatRow[];
+  kind: "time" | "coverage";
+}) {
   return (
     <div className="space-y-3">
       {rows.map((row) => (
@@ -110,7 +130,7 @@ function StatRows({ rows }: { rows: StatRow[] }) {
             {row.name}
           </span>
           <span className="text-sm text-muted-foreground tabular-nums sm:order-3">
-            {row.val}
+            {statValue(row, kind)}
           </span>
           <Progress
             value={row.pct}
@@ -284,9 +304,9 @@ export default function Diary() {
                 ariaLabel={t("stats.dist_title")}
                 showValues
                 data={stats.dist.map((band) => ({
-                  label: band.label,
+                  label: bandLabel(band),
                   value: band.count,
-                  tooltip: `${band.count} · ${band.label}`,
+                  tooltip: `${band.count} · ${bandLabel(band)}`,
                 }))}
               />
             </StatCard>
@@ -337,12 +357,12 @@ export default function Diary() {
           ) : null}
           {stats.auditions.length > 0 ? (
             <StatCard title={t("stats.aud_title")} note={t("stats.aud_note")}>
-              <StatRows rows={stats.auditions} />
+              <StatRows rows={stats.auditions} kind="time" />
             </StatCard>
           ) : null}
           {stats.coverage.length > 0 ? (
             <StatCard title={t("stats.cov_title")} note={t("stats.cov_note")}>
-              <StatRows rows={stats.coverage} />
+              <StatRows rows={stats.coverage} kind="coverage" />
             </StatCard>
           ) : null}
           {stats.confWeeks.length > 0 ? (

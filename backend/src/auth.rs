@@ -11,7 +11,7 @@
 #![allow(clippy::result_large_err)]
 
 use crate::db::App;
-use crate::handlers::{OpError, cookie_value, req_lang};
+use crate::handlers::{OpError, cookie_value};
 use axum::body::Body;
 use axum::extract::{Request, State};
 use axum::http::{HeaderMap, StatusCode, header};
@@ -906,9 +906,8 @@ pub fn origin_ok(headers: &HeaderMap) -> bool {
     authority.eq_ignore_ascii_case(host.trim())
 }
 
-fn unauthorized(lang: &str) -> Response {
+fn unauthorized() -> Response {
     crate::api::error_response(OpError::new(
-        lang,
         StatusCode::UNAUTHORIZED,
         "unauthorized",
         "err.unauthorized",
@@ -922,7 +921,6 @@ fn unauthorized(lang: &str) -> Response {
 /// gates, and `Cache-Control: no-store` on auth answers.
 pub async fn api_guard(State(app): State<Shared>, mut req: Request, next: Next) -> Response {
     let path = req.uri().path().to_string();
-    let lang = req_lang(req.headers());
     let peer = req
         .extensions()
         .get::<axum::extract::ConnectInfo<SocketAddr>>()
@@ -948,7 +946,6 @@ pub async fn api_guard(State(app): State<Shared>, mut req: Request, next: Next) 
     };
     if mutating && path != "/api/auth/email/webhook" && !origin_ok(req.headers()) {
         return finish(crate::api::error_response(OpError::new(
-            &lang,
             StatusCode::FORBIDDEN,
             "origin_forbidden",
             "err.origin_forbidden",
@@ -978,10 +975,9 @@ pub async fn api_guard(State(app): State<Shared>, mut req: Request, next: Next) 
     );
     if !public {
         match &user {
-            None => return finish(unauthorized(&lang)),
+            None => return finish(unauthorized()),
             Some(user) if !session_only && !user.profile_complete() => {
                 return finish(crate::api::error_response(OpError::new(
-                    &lang,
                     StatusCode::FORBIDDEN,
                     "profile_incomplete",
                     "err.profile_incomplete",
@@ -1024,9 +1020,11 @@ impl From<&AuthUser> for Me {
     }
 }
 
+/// One auth answer the app translates from its catalog.
 #[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
 pub struct Message {
-    pub message: String,
+    pub message_key: String,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -1085,24 +1083,23 @@ fn json_ok<T: Serialize>(value: &T) -> Response {
         .unwrap()
 }
 
-fn error(lang: &str, status: StatusCode, code: &'static str, key: &'static str) -> Response {
-    crate::api::error_response(OpError::new(lang, status, code, key, &[]))
+fn error(status: StatusCode, code: &'static str, key: &'static str) -> Response {
+    crate::api::error_response(OpError::new(status, code, key, &[]))
 }
 
 /// The 500 answer for a failed write. A handler never
 /// answers success for a write that did not land.
-fn internal(lang: &str) -> Response {
+fn internal() -> Response {
     error(
-        lang,
         StatusCode::INTERNAL_SERVER_ERROR,
         "internal",
         "err.internal",
     )
 }
 
-fn generic_message(lang: &str) -> Response {
+fn generic_message() -> Response {
     json_ok(&Message {
-        message: crate::i18n::tr(lang, "auth.generic_message", &[]),
+        message_key: "auth.generic_message".to_string(),
     })
 }
 
@@ -1116,7 +1113,6 @@ async fn read_json<T: serde::de::DeserializeOwned>(req: Request) -> Option<(Head
 async fn hash_async(app: &App, password: String) -> Result<String, Response> {
     let permit = app.hash_sem.clone().acquire_owned().await.map_err(|_| {
         error(
-            "en",
             StatusCode::INTERNAL_SERVER_ERROR,
             "internal",
             "err.internal",
@@ -1129,7 +1125,6 @@ async fn hash_async(app: &App, password: String) -> Result<String, Response> {
     .await
     .map_err(|_| {
         error(
-            "en",
             StatusCode::INTERNAL_SERVER_ERROR,
             "internal",
             "err.internal",
@@ -1137,7 +1132,6 @@ async fn hash_async(app: &App, password: String) -> Result<String, Response> {
     })?
     .map_err(|_| {
         error(
-            "en",
             StatusCode::INTERNAL_SERVER_ERROR,
             "internal",
             "err.internal",
@@ -1161,10 +1155,9 @@ async fn verify_async(app: &App, password: String, phc: String) -> bool {
 /// request. Returns the configuration, or the gate answer:
 /// 404 when the surface is closed, 500 when the kill
 /// switch holds an invalid value.
-fn mail_gate<'a>(app: &'a App, lang: &str) -> Result<&'a MailConfig, Response> {
+fn mail_gate(app: &App) -> Result<&MailConfig, Response> {
     let Some(config) = app.auth.mail_config() else {
         return Err(error(
-            lang,
             StatusCode::NOT_FOUND,
             "mail_unavailable",
             "err.mail_unavailable",
@@ -1172,7 +1165,6 @@ fn mail_gate<'a>(app: &'a App, lang: &str) -> Result<&'a MailConfig, Response> {
     };
     if app.auth.kill_switch == KillSwitch::Invalid {
         return Err(error(
-            lang,
             StatusCode::INTERNAL_SERVER_ERROR,
             "mail_not_configured",
             "err.mail_not_configured",
@@ -1397,7 +1389,7 @@ fn spawn_delivery(app: Shared, prepared: Option<PreparedSend>) {
 
 fn supported_language(raw: Option<&str>) -> String {
     match raw {
-        Some(lang) if crate::i18n::lang_supported(lang) => lang.to_string(),
+        Some(lang) if crate::language::lang_supported(lang) => lang.to_string(),
         _ => "en".to_string(),
     }
 }
@@ -1423,14 +1415,13 @@ pub async fn get_config(State(app): State<Shared>) -> Response {
 ))]
 pub async fn get_me(
     State(app): State<Shared>,
-    headers: HeaderMap,
     user: Option<axum::extract::Extension<AuthUser>>,
 ) -> Response {
     match user {
         Some(axum::extract::Extension(user)) => json_ok(&Me::from(&user)),
         None => {
             let _ = &app;
-            unauthorized(&req_lang(&headers))
+            unauthorized()
         }
     }
 }
@@ -1449,32 +1440,24 @@ pub async fn post_register(
     axum::extract::Extension(client): axum::extract::Extension<ClientIp>,
     req: Request,
 ) -> Response {
-    let lang = req_lang(req.headers());
     if !app.auth.registrations_enabled() {
         return error(
-            &lang,
             StatusCode::FORBIDDEN,
             "registrations_disabled",
             "err.registrations_disabled",
         );
     }
-    let config = match mail_gate(&app, &lang) {
+    let config = match mail_gate(&app) {
         Ok(config) => config.clone(),
         Err(response) => return response,
     };
     cleanup_expired_pending(&app);
     let Some((_, input)) = read_json::<RegisterInput>(req).await else {
-        return error(
-            &lang,
-            StatusCode::BAD_REQUEST,
-            "invalid_body",
-            "err.invalid_body",
-        );
+        return error(StatusCode::BAD_REQUEST, "invalid_body", "err.invalid_body");
     };
     let email = normalize_email(&input.email);
     if !email_valid(&email) {
         return error(
-            &lang,
             StatusCode::BAD_REQUEST,
             "invalid_email",
             "err.invalid_email",
@@ -1482,7 +1465,6 @@ pub async fn post_register(
     }
     if !password_valid(&input.password, &email) {
         return error(
-            &lang,
             StatusCode::BAD_REQUEST,
             "weak_password",
             "err.weak_password",
@@ -1496,7 +1478,7 @@ pub async fn post_register(
         Err(response) => return response,
     };
     if app.auth.kill_switch == KillSwitch::On {
-        return generic_message(&language);
+        return generic_message();
     }
     let lookup_email = email.clone();
     let prepared = prepare_send(
@@ -1520,7 +1502,7 @@ pub async fn post_register(
         },
     );
     spawn_delivery(app.clone(), prepared);
-    generic_message(&language)
+    generic_message()
 }
 
 /// Request a new confirmation link. Mail goes only to a
@@ -1537,31 +1519,24 @@ pub async fn post_resend(
     axum::extract::Extension(client): axum::extract::Extension<ClientIp>,
     req: Request,
 ) -> Response {
-    let lang = req_lang(req.headers());
-    let config = match mail_gate(&app, &lang) {
+    let config = match mail_gate(&app) {
         Ok(config) => config.clone(),
         Err(response) => return response,
     };
     cleanup_expired_pending(&app);
     let Some((_, input)) = read_json::<EmailInput>(req).await else {
-        return error(
-            &lang,
-            StatusCode::BAD_REQUEST,
-            "invalid_body",
-            "err.invalid_body",
-        );
+        return error(StatusCode::BAD_REQUEST, "invalid_body", "err.invalid_body");
     };
     let email = normalize_email(&input.email);
     if !email_valid(&email) {
         return error(
-            &lang,
             StatusCode::BAD_REQUEST,
             "invalid_email",
             "err.invalid_email",
         );
     }
     if app.auth.kill_switch == KillSwitch::On {
-        return generic_message(&lang);
+        return generic_message();
     }
     let now = ts(app.now());
     let language: Option<String> = {
@@ -1574,7 +1549,7 @@ pub async fn post_resend(
         .ok()
     };
     let Some(language) = language else {
-        return generic_message(&lang);
+        return generic_message();
     };
     let prepared = prepare_send(
         &app,
@@ -1587,7 +1562,7 @@ pub async fn post_resend(
         |_| true,
     );
     spawn_delivery(app.clone(), prepared);
-    generic_message(&lang)
+    generic_message()
 }
 
 /// Consume a confirmation token. The route is not
@@ -1598,15 +1573,7 @@ pub async fn post_resend(
     (status = 400, body = crate::api::ErrorBody),
 ))]
 pub async fn post_verify(State(app): State<Shared>, req: Request) -> Response {
-    let lang = req_lang(req.headers());
-    let invalid = || {
-        error(
-            &lang,
-            StatusCode::BAD_REQUEST,
-            "invalid_link",
-            "err.invalid_link",
-        )
-    };
+    let invalid = || error(StatusCode::BAD_REQUEST, "invalid_link", "err.invalid_link");
     let Some((_, input)) = read_json::<TokenInput>(req).await else {
         return invalid();
     };
@@ -1614,7 +1581,7 @@ pub async fn post_verify(State(app): State<Shared>, req: Request) -> Response {
     let hash = token_hash(input.token.trim());
     let mut db = app.conn();
     let Ok(tx) = db.transaction() else {
-        return internal(&lang);
+        return internal();
     };
     // Every write error answers 500 and the transaction
     // rolls back on drop, so the token stays live for a
@@ -1628,7 +1595,7 @@ pub async fn post_verify(State(app): State<Shared>, req: Request) -> Response {
     match consumed {
         Ok(1) => {}
         Ok(_) => return invalid(),
-        Err(_) => return internal(&lang),
+        Err(_) => return internal(),
     }
     let email: Option<String> = match tx.query_row(
         "SELECT email FROM email_tokens WHERE token_hash = ?",
@@ -1637,7 +1604,7 @@ pub async fn post_verify(State(app): State<Shared>, req: Request) -> Response {
     ) {
         Ok(email) => Some(email),
         Err(rusqlite::Error::QueryReturnedNoRows) => None,
-        Err(_) => return internal(&lang),
+        Err(_) => return internal(),
     };
     let Some(email) = email else {
         return invalid();
@@ -1648,7 +1615,7 @@ pub async fn post_verify(State(app): State<Shared>, req: Request) -> Response {
         |row| row.get(0),
     ) {
         Ok(count) => count,
-        Err(_) => return internal(&lang),
+        Err(_) => return internal(),
     };
     if existing > 0 {
         // The address gained an account in the meantime:
@@ -1662,7 +1629,7 @@ pub async fn post_verify(State(app): State<Shared>, req: Request) -> Response {
             .is_err()
             || tx.commit().is_err()
         {
-            return internal(&lang);
+            return internal();
         }
         return json_ok(&VerifyResult {
             status: "already_registered".to_string(),
@@ -1676,7 +1643,7 @@ pub async fn post_verify(State(app): State<Shared>, req: Request) -> Response {
     ) {
         Ok(pending) => Some(pending),
         Err(rusqlite::Error::QueryReturnedNoRows) => None,
-        Err(_) => return internal(&lang),
+        Err(_) => return internal(),
     };
     let Some((password_hash, language)) = pending else {
         return invalid();
@@ -1696,7 +1663,7 @@ pub async fn post_verify(State(app): State<Shared>, req: Request) -> Response {
             .is_err()
         || tx.commit().is_err()
     {
-        return internal(&lang);
+        return internal();
     }
     json_ok(&VerifyResult {
         status: "verified".to_string(),
@@ -1714,7 +1681,6 @@ pub async fn post_login(
     axum::extract::Extension(client): axum::extract::Extension<ClientIp>,
     req: Request,
 ) -> Response {
-    let lang = req_lang(req.headers());
     let (email, password, old_session) = match read_json::<LoginInput>(req).await {
         Some((headers, input)) => (
             normalize_email(&input.email),
@@ -1768,7 +1734,6 @@ pub async fn post_login(
     let matches = verify_async(&app, password, phc).await;
     let Some((user_id, user_email, _)) = user.filter(|_| matches && !over_cap) else {
         return error(
-            &lang,
             StatusCode::UNAUTHORIZED,
             "invalid_credentials",
             "err.invalid_credentials",
@@ -1778,7 +1743,7 @@ pub async fn post_login(
     let instruments = {
         let mut db = app.conn();
         let Ok(tx) = db.transaction() else {
-            return internal(&lang);
+            return internal();
         };
         // Session rotation: a session cookie the request
         // already carried dies as the new session starts,
@@ -1792,7 +1757,7 @@ pub async fn post_login(
                 )
                 .is_err()
         {
-            return internal(&lang);
+            return internal();
         }
         if tx
             .execute(
@@ -1807,11 +1772,11 @@ pub async fn post_login(
             )
             .is_err()
         {
-            return internal(&lang);
+            return internal();
         }
         let instruments = user_instruments(&tx, user_id);
         if tx.commit().is_err() {
-            return internal(&lang);
+            return internal();
         }
         instruments
     };
@@ -1868,17 +1833,16 @@ pub async fn post_password_reset(
     axum::extract::Extension(client): axum::extract::Extension<ClientIp>,
     req: Request,
 ) -> Response {
-    let lang = req_lang(req.headers());
-    let config = match mail_gate(&app, &lang) {
+    let config = match mail_gate(&app) {
         Ok(config) => config.clone(),
         Err(response) => return response,
     };
     let email = match read_json::<EmailInput>(req).await {
         Some((_, input)) => normalize_email(&input.email),
-        None => return generic_message(&lang),
+        None => return generic_message(),
     };
     if !email_valid(&email) || app.auth.kill_switch == KillSwitch::On {
-        return generic_message(&lang);
+        return generic_message();
     }
     let language: Option<String> = {
         let db = app.conn();
@@ -1892,7 +1856,7 @@ pub async fn post_password_reset(
         .ok()
     };
     let Some(language) = language else {
-        return generic_message(&lang);
+        return generic_message();
     };
     let prepared = prepare_send(
         &app,
@@ -1905,7 +1869,7 @@ pub async fn post_password_reset(
         |_| true,
     );
     spawn_delivery(app.clone(), prepared);
-    generic_message(&lang)
+    generic_message()
 }
 
 /// Confirm a password reset. The new password validates
@@ -1917,15 +1881,7 @@ pub async fn post_password_reset(
     (status = 400, body = crate::api::ErrorBody),
 ))]
 pub async fn post_password_reset_confirm(State(app): State<Shared>, req: Request) -> Response {
-    let lang = req_lang(req.headers());
-    let invalid = || {
-        error(
-            &lang,
-            StatusCode::BAD_REQUEST,
-            "invalid_link",
-            "err.invalid_link",
-        )
-    };
+    let invalid = || error(StatusCode::BAD_REQUEST, "invalid_link", "err.invalid_link");
     let Some((_, input)) = read_json::<ResetConfirmInput>(req).await else {
         return invalid();
     };
@@ -1946,7 +1902,6 @@ pub async fn post_password_reset_confirm(State(app): State<Shared>, req: Request
     };
     if !password_valid(&input.password, &email) {
         return error(
-            &lang,
             StatusCode::BAD_REQUEST,
             "weak_password",
             "err.weak_password",
@@ -1958,7 +1913,7 @@ pub async fn post_password_reset_confirm(State(app): State<Shared>, req: Request
     };
     let mut db = app.conn();
     let Ok(tx) = db.transaction() else {
-        return internal(&lang);
+        return internal();
     };
     // Write errors answer 500 and roll back, so the
     // token stays live; only a token or account that no
@@ -1971,7 +1926,7 @@ pub async fn post_password_reset_confirm(State(app): State<Shared>, req: Request
     match consumed {
         Ok(1) => {}
         Ok(_) => return invalid(),
-        Err(_) => return internal(&lang),
+        Err(_) => return internal(),
     }
     let updated = tx.execute(
         "UPDATE users SET password_hash = ? WHERE lower(email) = ?",
@@ -1980,7 +1935,7 @@ pub async fn post_password_reset_confirm(State(app): State<Shared>, req: Request
     match updated {
         Ok(1) => {}
         Ok(_) => return invalid(),
-        Err(_) => return internal(&lang),
+        Err(_) => return internal(),
     }
     if tx
         .execute(
@@ -1991,10 +1946,10 @@ pub async fn post_password_reset_confirm(State(app): State<Shared>, req: Request
         .is_err()
         || tx.commit().is_err()
     {
-        return internal(&lang);
+        return internal();
     }
     json_ok(&Message {
-        message: crate::i18n::tr(&lang, "auth.password_changed", &[]),
+        message_key: "auth.password_changed".to_string(),
     })
 }
 
@@ -2011,21 +1966,14 @@ pub async fn post_password_change(
     user: Option<axum::extract::Extension<AuthUser>>,
     req: Request,
 ) -> Response {
-    let lang = req_lang(req.headers());
     let Some(axum::extract::Extension(user)) = user else {
-        return unauthorized(&lang);
+        return unauthorized();
     };
     let Some((_, input)) = read_json::<PasswordChangeInput>(req).await else {
-        return error(
-            &lang,
-            StatusCode::BAD_REQUEST,
-            "invalid_body",
-            "err.invalid_body",
-        );
+        return error(StatusCode::BAD_REQUEST, "invalid_body", "err.invalid_body");
     };
     if !password_valid(&input.new_password, &user.email) {
         return error(
-            &lang,
             StatusCode::BAD_REQUEST,
             "weak_password",
             "err.weak_password",
@@ -2044,7 +1992,6 @@ pub async fn post_password_change(
     let phc = current_hash.unwrap_or_else(|| DUMMY_HASH.to_string());
     if !verify_async(&app, input.current_password, phc).await {
         return error(
-            &lang,
             StatusCode::UNAUTHORIZED,
             "invalid_credentials",
             "err.invalid_credentials",
@@ -2060,7 +2007,7 @@ pub async fn post_password_change(
     // happen.
     let mut db = app.conn();
     let Ok(tx) = db.transaction() else {
-        return internal(&lang);
+        return internal();
     };
     let updated = tx.execute(
         "UPDATE users SET password_hash = ? WHERE id = ?",
@@ -2075,10 +2022,10 @@ pub async fn post_password_change(
             .is_err()
         || tx.commit().is_err()
     {
-        return internal(&lang);
+        return internal();
     }
     json_ok(&Message {
-        message: crate::i18n::tr(&lang, "auth.password_changed", &[]),
+        message_key: "auth.password_changed".to_string(),
     })
 }
 
@@ -2094,7 +2041,6 @@ pub async fn get_instruments(State(app): State<Shared>) -> Response {
         Ok(stmt) => stmt,
         Err(_) => {
             return error(
-                "en",
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "internal",
                 "err.internal",
@@ -2126,17 +2072,11 @@ pub async fn put_profile_instruments(
     user: Option<axum::extract::Extension<AuthUser>>,
     req: Request,
 ) -> Response {
-    let lang = req_lang(req.headers());
     let Some(axum::extract::Extension(mut user)) = user else {
-        return unauthorized(&lang);
+        return unauthorized();
     };
     let Some((_, input)) = read_json::<ProfileInstrumentsInput>(req).await else {
-        return error(
-            &lang,
-            StatusCode::BAD_REQUEST,
-            "invalid_body",
-            "err.invalid_body",
-        );
+        return error(StatusCode::BAD_REQUEST, "invalid_body", "err.invalid_body");
     };
     let mut ids: Vec<i64> = Vec::new();
     for id in input.instrument_ids {
@@ -2146,7 +2086,6 @@ pub async fn put_profile_instruments(
     }
     if ids.is_empty() {
         return error(
-            &lang,
             StatusCode::BAD_REQUEST,
             "invalid_instruments",
             "err.invalid_instruments",
@@ -2161,12 +2100,11 @@ pub async fn put_profile_instruments(
             |row| row.get(0),
         ) {
             Ok(count) => count,
-            Err(_) => return internal(&lang),
+            Err(_) => return internal(),
         }
     };
     if known != ids.len() as i64 {
         return error(
-            &lang,
             StatusCode::BAD_REQUEST,
             "invalid_instruments",
             "err.invalid_instruments",
@@ -2176,7 +2114,7 @@ pub async fn put_profile_instruments(
     // transaction; a failed write answers 500 and the
     // previous selection stays.
     let Ok(tx) = db.transaction() else {
-        return internal(&lang);
+        return internal();
     };
     if tx
         .execute(
@@ -2185,7 +2123,7 @@ pub async fn put_profile_instruments(
         )
         .is_err()
     {
-        return internal(&lang);
+        return internal();
     }
     for id in &ids {
         if tx
@@ -2195,12 +2133,12 @@ pub async fn put_profile_instruments(
             )
             .is_err()
         {
-            return internal(&lang);
+            return internal();
         }
     }
     user.instruments = user_instruments(&tx, user.user_id);
     if tx.commit().is_err() {
-        return internal(&lang);
+        return internal();
     }
     json_ok(&Me::from(&user))
 }
@@ -2268,11 +2206,10 @@ pub async fn post_email_webhook(
     headers: HeaderMap,
     body: axum::body::Bytes,
 ) -> Response {
-    let lang = req_lang(&headers);
     let Some((secret, hash_key)) = app.auth.webhook.clone() else {
         // No webhook secret: the optional webhook is
         // disabled and the route is closed.
-        return error(&lang, StatusCode::NOT_FOUND, "not_found", "err.not_found");
+        return error(StatusCode::NOT_FOUND, "not_found", "err.not_found");
     };
     let header = |name: &str| {
         headers
@@ -2290,7 +2227,6 @@ pub async fn post_email_webhook(
         app.now(),
     ) {
         return error(
-            &lang,
             StatusCode::UNAUTHORIZED,
             "invalid_signature",
             "err.invalid_signature",
@@ -2298,7 +2234,6 @@ pub async fn post_email_webhook(
     }
     let malformed = || {
         error(
-            &lang,
             StatusCode::BAD_REQUEST,
             "invalid_event",
             "err.invalid_event",
@@ -2340,7 +2275,7 @@ pub async fn post_email_webhook(
         }
     }
     json_ok(&Message {
-        message: "ok".to_string(),
+        message_key: "auth.generic_message".to_string(),
     })
 }
 

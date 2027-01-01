@@ -2,7 +2,6 @@
 //! played once each, in order, with a self rating per piece.
 
 use crate::db::{App, Result};
-use crate::i18n::decimal;
 use rusqlite::params;
 use serde::Serialize;
 
@@ -29,9 +28,6 @@ pub struct Mock {
     pub skipped: i64,
     #[serde(rename = "Mean")]
     pub mean: f64,
-    /// Localized mean, stamped by handlers that render it.
-    #[serde(rename = "MeanText")]
-    pub mean_text: String,
 }
 
 #[derive(Debug, Clone, Default, Serialize)]
@@ -267,13 +263,6 @@ impl App {
             )?
             .collect::<Result<Vec<_>>>()?;
         Ok(rows)
-    }
-}
-
-/// Fill the localized mean label used by list views.
-pub fn stamp_mock_means(mocks: &mut [Mock], lang: &str) {
-    for m in mocks.iter_mut() {
-        m.mean_text = decimal(lang, m.mean);
     }
 }
 

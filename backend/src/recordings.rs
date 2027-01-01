@@ -1,7 +1,6 @@
 //! Audio takes of pieces: storage, sharing and playback helpers.
 
 use crate::db::{App, Result};
-use crate::i18n::{date_dmy, decimal};
 use rusqlite::params;
 use serde::Serialize;
 
@@ -36,24 +35,17 @@ pub struct Recording {
     pub created_at: String,
 }
 
-/// One recording as the piece page renders it.
+/// One recording as the piece page renders it. The app
+/// formats the date and the duration from the raw values.
 #[derive(Debug, Clone, Default, Serialize)]
 pub struct RecordingRow {
     #[serde(rename = "Rec")]
     pub rec: Recording,
-    #[serde(rename = "DateLabel")]
-    pub date_label: String,
-    #[serde(rename = "DurationLabel")]
-    pub duration_label: String,
 }
 
 pub fn recording_rows(recs: &[Recording]) -> Vec<RecordingRow> {
     recs.iter()
-        .map(|rec| RecordingRow {
-            rec: rec.clone(),
-            date_label: date_dmy(&rec.taken_on),
-            duration_label: format!("{}:{:02}", rec.duration_sec / 60, rec.duration_sec % 60),
-        })
+        .map(|rec| RecordingRow { rec: rec.clone() })
         .collect()
 }
 
@@ -87,17 +79,6 @@ pub fn random_hex(bytes: usize) -> String {
     let mut buf = vec![0u8; bytes];
     rand::fill(&mut buf[..]);
     buf.iter().map(|b| format!("{b:02x}")).collect()
-}
-
-/// Render a byte count with a localized decimal.
-pub fn human_bytes(lang: &str, n: i64) -> String {
-    if n >= 1 << 20 {
-        format!("{} MB", decimal(lang, n as f64 / (1 << 20) as f64))
-    } else if n >= 1 << 10 {
-        format!("{} KB", decimal(lang, n as f64 / (1 << 10) as f64))
-    } else {
-        format!("{n} B")
-    }
 }
 
 const REC_COLS: &str = "id, piece_id, mock_item_id, taken_on, filename, duration_sec, size_bytes, COALESCE(share_token, ''), created_at, user_id";
@@ -179,7 +160,14 @@ impl App {
 
 /// The public player page behind a share token. The token is the
 /// credential; revoking it closes the page.
-pub fn share_page_html(title: &str, date: &str, token: &str) -> String {
+/// The public share page. It renders no catalog text:
+/// a piece title, the recording date in dd/mm/yyyy form,
+/// and the player. The date form is the one the page
+/// always showed.
+pub fn share_page_html(title: &str, taken_on: &str, token: &str) -> String {
+    let date = chrono::NaiveDate::parse_from_str(taken_on, "%Y-%m-%d")
+        .map(|d| d.format("%d/%m/%Y").to_string())
+        .unwrap_or_else(|_| taken_on.to_string());
     let esc = |s: &str| {
         s.replace('&', "&amp;")
             .replace('<', "&lt;")
@@ -212,7 +200,7 @@ audio{{width:100%}}
 </html>"#,
         esc(title),
         esc(title),
-        esc(date),
+        esc(&date),
         esc(token)
     )
 }
@@ -234,13 +222,6 @@ mod tests {
     }
 
     #[test]
-    fn human_bytes_localizes() {
-        assert_eq!(human_bytes("en", 512), "512 B");
-        assert_eq!(human_bytes("en", 2048), "2.0 KB");
-        assert_eq!(human_bytes("it", 3 * 1024 * 1024), "3,0 MB");
-    }
-
-    #[test]
     fn random_hex_has_expected_shape() {
         let s = random_hex(12);
         assert_eq!(s.len(), 24);
@@ -248,15 +229,13 @@ mod tests {
     }
 
     #[test]
-    fn rows_carry_labels() {
-        let recs = vec![Recording {
-            taken_on: "2026-10-14".into(),
-            duration_sec: 75,
-            ..Default::default()
-        }];
-        let rows = recording_rows(&recs);
-        assert_eq!(rows[0].date_label, "14/10/2026");
-        assert_eq!(rows[0].duration_label, "1:15");
+    fn share_page_shows_the_date_and_escapes_the_title() {
+        let html = share_page_html("A <B> & \"C\"", "2026-10-14", "tok");
+        assert!(html.contains("14/10/2026"));
+        assert!(html.contains("A &lt;B&gt; &amp; &quot;C&quot;"));
+        assert!(html.contains("/share/tok/audio"));
+        // A malformed date passes through unchanged.
+        assert!(share_page_html("T", "not-a-date", "tok").contains("not-a-date"));
     }
 
     #[test]

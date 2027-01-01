@@ -208,7 +208,11 @@ export type DiaryStats = {
 
 export type DistBand = {
     count: number;
-    label: string;
+    maxMinutes: number;
+    /**
+     * Band edges in minutes. The app formats the label.
+     */
+    minMinutes: number;
 };
 
 export type DoneEntry = {
@@ -229,13 +233,12 @@ export type EnrollmentResult = {
 };
 
 /**
- * One API failure: a stable code, the localized message
- * key the app renders, the message in the request
- * language, and its interpolation arguments.
+ * One API failure: a stable code, the message key
+ * the app translates, and its interpolation
+ * arguments. No localized text crosses the wire.
  */
 export type ErrorBody = {
     code: string;
-    message: string;
     messageArgs: Array<string>;
     messageKey: string;
 };
@@ -283,8 +286,11 @@ export type Me = {
     profile_complete: boolean;
 };
 
+/**
+ * One auth answer the app translates from its catalog.
+ */
 export type Message = {
-    message: string;
+    messageKey: string;
 };
 
 export type Mock = {
@@ -417,11 +423,16 @@ export type PieceDetail = {
 export type PieceScore = {
     candidates: number;
     forecastDate: string;
-    forecastScore: number;
     /**
-     * Localized forecast reason, empty when in the top 8.
+     * Forecast reason kind the app translates: after,
+     * urgency, threshold, or empty in the top 8.
      */
-    forecastWhy: string;
+    forecastReasonKind: string;
+    /**
+     * Audition name the forecast reason names.
+     */
+    forecastReasonName: string;
+    forecastScore: number;
     hasUpcoming: boolean;
     inTop: boolean;
     item: PlanItem;
@@ -663,12 +674,20 @@ export type SkippedEntry = {
 };
 
 export type StatRow = {
+    /**
+     * Study minutes of a time row, 0 on a coverage row.
+     */
+    minutes: number;
     name: string;
     pct: number;
     /**
-     * Display-ready value, duration or fraction.
+     * Total pieces of a coverage row, 0 on a time row.
      */
-    val: string;
+    total: number;
+    /**
+     * Touched pieces of a coverage row.
+     */
+    touched: number;
 };
 
 export type TempoPoint = {

@@ -118,7 +118,6 @@ function fakeServer(failDelete = false) {
         return Response.json(
           {
             code: "not_found",
-            message: "not found",
             messageArgs: [],
             messageKey: "err.not_found",
           },

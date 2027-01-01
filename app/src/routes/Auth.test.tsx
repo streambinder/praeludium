@@ -15,7 +15,6 @@ import { saveTimer, setTimerUser, timerKey } from "@/lib/timer";
 const UNAUTHORIZED = {
   code: "unauthorized",
   messageKey: "err.unauthorized",
-  message: "authentication required",
   messageArgs: [],
 };
 
@@ -184,11 +183,19 @@ beforeEach(() => {
     languageChoice: "en",
   }));
   state.login.mockImplementation(async () => COMPLETE_ME);
-  state.register.mockImplementation(async () => ({ message: "ok" }));
-  state.resend.mockImplementation(async () => ({ message: "ok" }));
+  state.register.mockImplementation(async () => ({
+    messageKey: "auth.generic_message",
+  }));
+  state.resend.mockImplementation(async () => ({
+    messageKey: "auth.generic_message",
+  }));
   state.verify.mockImplementation(async () => ({ status: "verified" }));
-  state.resetRequest.mockImplementation(async () => ({ message: "ok" }));
-  state.resetConfirm.mockImplementation(async () => ({ message: "ok" }));
+  state.resetRequest.mockImplementation(async () => ({
+    messageKey: "auth.generic_message",
+  }));
+  state.resetConfirm.mockImplementation(async () => ({
+    messageKey: "auth.generic_message",
+  }));
   state.profileSave.mockImplementation(async () => COMPLETE_ME);
   state.logout.mockImplementation(async () => {
     state.me = UNAUTHORIZED;
@@ -271,7 +278,6 @@ describe("registration", () => {
     state.register.mockRejectedValue({
       code: "registrations_disabled",
       messageKey: "err.registrations_disabled",
-      message: "registrations are disabled",
       messageArgs: [],
     });
     await render("/register");
@@ -301,7 +307,6 @@ describe("login", () => {
     state.login.mockRejectedValue({
       code: "invalid_credentials",
       messageKey: "err.invalid_credentials",
-      message: "invalid email or password",
       messageArgs: [],
     });
     await render("/login");
@@ -391,10 +396,9 @@ describe("token pages", () => {
       .mockRejectedValueOnce({
         code: "weak_password",
         messageKey: "err.weak_password",
-        message: "password does not meet the policy",
         messageArgs: [],
       })
-      .mockImplementation(async () => ({ message: "ok" }));
+      .mockImplementation(async () => ({ messageKey: "auth.generic_message" }));
     window.history.replaceState(null, "", "/auth/reset#token=xyz789");
     await render("/auth/reset#token=xyz789");
     await until(() => Boolean(container.querySelector("#reset-password")));
@@ -415,7 +419,6 @@ describe("token pages", () => {
     state.resetConfirm.mockRejectedValue({
       code: "invalid_link",
       messageKey: "err.invalid_link",
-      message: "invalid or expired link",
       messageArgs: [],
     });
     await render("/auth/reset#token=bad");
@@ -487,7 +490,6 @@ describe("session states", () => {
             throw {
               code: "profile_incomplete",
               messageKey: "err.profile_incomplete",
-              message: "profile incomplete",
               messageArgs: [],
             };
           },
@@ -549,7 +551,6 @@ describe("registrations latch", () => {
     state.register.mockRejectedValue({
       code: "registrations_disabled",
       messageKey: "err.registrations_disabled",
-      message: "registrations are disabled",
       messageArgs: [],
     });
     await render("/register");

@@ -22,7 +22,7 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { fmtDate, fmtNum, t, tn } from "@/lib/i18n";
+import { fmtDate, fmtNum, type MessageKey, t, tn } from "@/lib/i18n";
 import { dur } from "./Diary";
 
 function durationLabel(seconds: number): string {
@@ -406,7 +406,12 @@ export default function PieceDetail() {
                   {t(
                     "piece.forecast_in_b",
                     fmtNum(score.forecastScore),
-                    score.forecastWhy,
+                    score.forecastReasonKind
+                      ? t(
+                          `forecast.reason_${score.forecastReasonKind}` as MessageKey,
+                          score.forecastReasonName,
+                        )
+                      : "",
                   )}
                 </p>
               ) : (

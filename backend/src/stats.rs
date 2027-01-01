@@ -1,10 +1,8 @@
 //! Diary statistics: how study time distributes across pieces, and
-//! how daily study hours evolve week by week. Charts are
-//! precomputed SVG coordinates, in the same style as the confidence
-//! sparkline.
+//! how daily study hours evolve week by week. The aggregates are
+//! structured values; the app draws the charts.
 
 use crate::db::{App, Result};
-use crate::i18n::{FmtArg, date_dmy, decimal, dur, tr};
 use rusqlite::params;
 use serde::Serialize;
 
@@ -18,17 +16,6 @@ pub fn dist_bucket(minutes: i64) -> usize {
         b += 1;
     }
     b
-}
-
-pub fn dist_label(bucket: usize) -> String {
-    if bucket == 0 {
-        return format!("< {}", dur(DIST_EDGES[1]));
-    }
-    format!(
-        "{}–{}",
-        dur(DIST_EDGES[bucket]),
-        dur(DIST_EDGES[bucket + 1])
-    )
 }
 
 /// The p-th percentile (0-100) of sorted values with linear
@@ -117,201 +104,22 @@ pub fn aggregate_weeks(days: &[DayTotal]) -> Vec<WeekPoint> {
     weeks
 }
 
-// --- SVG builders ---
-
-pub const CHART_X0: f64 = 26.0;
-pub const CHART_X1: f64 = 712.0;
-
-/// Format a coordinate with one decimal and a dot, always: SVG and
-/// CSS contexts never take a localized separator.
-pub fn f1s(f: f64) -> String {
-    format!("{f:.1}")
-}
-
-#[derive(Debug, Clone, Default, Serialize)]
-pub struct DistBar {
-    #[serde(rename = "X")]
-    pub x: String,
-    #[serde(rename = "Y")]
-    pub y: String,
-    #[serde(rename = "W")]
-    pub w: String,
-    #[serde(rename = "H")]
-    pub h: String,
-    #[serde(rename = "CX")]
-    pub cx: String,
-    #[serde(rename = "CountY")]
-    pub count_y: String,
-    #[serde(rename = "Count")]
-    pub count: i64,
-    #[serde(rename = "Label")]
-    pub label: String,
-}
-
-#[derive(Debug, Clone, Default, Serialize)]
-pub struct DistChart {
-    #[serde(rename = "Bars")]
-    pub bars: Vec<DistBar>,
-}
-
-pub fn build_dist_chart(totals: &[i64]) -> DistChart {
-    let mut counts = vec![0i64; DIST_EDGES.len() - 1];
-    let mut max_count = 0i64;
-    for tot in totals {
-        if *tot <= 0 {
-            continue;
-        }
-        let b = dist_bucket(*tot);
-        counts[b] += 1;
-        if counts[b] > max_count {
-            max_count = counts[b];
-        }
-    }
-    const PLOT_TOP: f64 = 14.0;
-    const PLOT_BOT: f64 = 150.0;
-    let n = counts.len();
-    let slot = (CHART_X1 - CHART_X0) / n as f64;
-    let bar_w = slot * 0.55;
-    let mut chart = DistChart::default();
-    for (i, c) in counts.iter().enumerate() {
-        let h = if max_count > 0 {
-            *c as f64 / max_count as f64 * (PLOT_BOT - PLOT_TOP)
-        } else {
-            0.0
-        };
-        let x = CHART_X0 + slot * i as f64 + (slot - bar_w) / 2.0;
-        chart.bars.push(DistBar {
-            x: f1s(x),
-            y: f1s(PLOT_BOT - h),
-            w: f1s(bar_w),
-            h: f1s(h),
-            cx: f1s(x + bar_w / 2.0),
-            count_y: f1s(PLOT_BOT - h - 6.0),
-            count: *c,
-            label: dist_label(i),
-        });
-    }
-    chart
-}
-
-#[derive(Debug, Clone, Default, Serialize)]
-pub struct ChartGrid {
-    #[serde(rename = "Y")]
-    pub y: String,
-    #[serde(rename = "Label")]
-    pub label: String,
-}
-
-#[derive(Debug, Clone, Default, Serialize)]
-pub struct ChartDot {
-    #[serde(rename = "X")]
-    pub x: String,
-    #[serde(rename = "Y")]
-    pub y: String,
-    #[serde(rename = "Title")]
-    pub title: String,
-}
-
-#[derive(Debug, Clone, Default, Serialize)]
-pub struct WeekChart {
-    #[serde(rename = "MeanPts")]
-    pub mean_pts: String,
-    #[serde(rename = "HiPts")]
-    pub hi_pts: String,
-    #[serde(rename = "LoPts")]
-    pub lo_pts: String,
-    #[serde(rename = "Dots")]
-    pub dots: Vec<ChartDot>,
-    #[serde(rename = "Grid")]
-    pub grid: Vec<ChartGrid>,
-    #[serde(rename = "First")]
-    pub first: String,
-    #[serde(rename = "Last")]
-    pub last: String,
-    #[serde(rename = "FirstX")]
-    pub first_x: String,
-    #[serde(rename = "LastX")]
-    pub last_x: String,
-    #[serde(rename = "Single")]
-    pub single: bool,
-}
-
-pub fn build_week_chart(weeks: &[WeekPoint], lang: &str) -> WeekChart {
-    const PLOT_TOP: f64 = 10.0;
-    const PLOT_BOT: f64 = 138.0;
-    let mut max_y = 0.0f64;
-    for wk in weeks {
-        if wk.p95 > max_y {
-            max_y = wk.p95;
-        }
-    }
-    if max_y <= 0.0 {
-        max_y = 1.0;
-    }
-    max_y = (max_y * 2.0).ceil() / 2.0;
-    let y = |h: f64| PLOT_BOT - h / max_y * (PLOT_BOT - PLOT_TOP);
-    let mut chart = WeekChart::default();
-    for i in 0..=3 {
-        let v = max_y * i as f64 / 3.0;
-        chart.grid.push(ChartGrid {
-            y: f1s(y(v)),
-            label: decimal(lang, v),
-        });
-    }
-    let n = weeks.len();
-    let x = |i: usize| {
-        if n == 1 {
-            (CHART_X0 + CHART_X1) / 2.0
-        } else {
-            CHART_X0 + i as f64 * (CHART_X1 - CHART_X0) / (n - 1) as f64
-        }
-    };
-    let join = |sel: &dyn Fn(&WeekPoint) -> f64| -> String {
-        weeks
-            .iter()
-            .enumerate()
-            .map(|(i, wk)| format!("{},{}", f1s(x(i)), f1s(y(sel(wk)))))
-            .collect::<Vec<_>>()
-            .join(" ")
-    };
-    chart.mean_pts = join(&|w: &WeekPoint| w.mean);
-    chart.hi_pts = join(&|w: &WeekPoint| w.p95);
-    chart.lo_pts = join(&|w: &WeekPoint| w.p05);
-    for (i, wk) in weeks.iter().enumerate() {
-        chart.dots.push(ChartDot {
-            x: f1s(x(i)),
-            y: f1s(y(wk.mean)),
-            title: format!(
-                "{} — {} {}h",
-                tr(lang, "stats.week_tip", &[FmtArg::Str(date_dmy(&wk.monday))]),
-                tr(lang, "stats.mean", &[]),
-                decimal(lang, wk.mean)
-            ),
-        });
-    }
-    if n > 0 {
-        chart.first = weeks[0].monday.clone();
-        chart.last = weeks[n - 1].monday.clone();
-        chart.first_x = f1s(x(0));
-        chart.last_x = f1s(x(n - 1));
-        chart.single = n == 1;
-    }
-    chart
-}
-
-// --- Extra statistics: per-audition time and coverage, confidence
-// trend, and weekly consistency. ---
-
-/// One horizontal bar row: a name, a fill percentage of the busiest
-/// row, and a preformatted value label.
+/// One horizontal bar row: a name, a fill percentage of
+/// the busiest row, and the structured value behind the
+/// label the app formats. A time row carries minutes. A
+/// coverage row carries touched and total.
 #[derive(Debug, Clone, Default, Serialize, PartialEq)]
 pub struct StatRow {
     #[serde(rename = "Name")]
     pub name: String,
     #[serde(rename = "Pct")]
     pub pct: i64,
-    #[serde(rename = "Val")]
-    pub val: String,
+    #[serde(rename = "Minutes")]
+    pub minutes: i64,
+    #[serde(rename = "Touched")]
+    pub touched: i64,
+    #[serde(rename = "Total")]
+    pub total: i64,
 }
 
 /// One ISO week with the mean confidence of its studied, rated
@@ -358,54 +166,6 @@ pub fn aggregate_conf_weeks(rows: &[ConfSession]) -> Vec<ConfWeek> {
             }
         })
         .collect()
-}
-
-/// Render the mean-confidence line on a fixed 0-5 axis.
-pub fn build_conf_chart(weeks: &[ConfWeek], lang: &str) -> WeekChart {
-    const PLOT_TOP: f64 = 10.0;
-    const PLOT_BOT: f64 = 138.0;
-    let y = |v: f64| PLOT_BOT - v / 5.0 * (PLOT_BOT - PLOT_TOP);
-    let mut chart = WeekChart::default();
-    for c in 0..=5 {
-        chart.grid.push(ChartGrid {
-            y: f1s(y(c as f64)),
-            label: c.to_string(),
-        });
-    }
-    let n = weeks.len();
-    let x = |i: usize| {
-        if n == 1 {
-            (CHART_X0 + CHART_X1) / 2.0
-        } else {
-            CHART_X0 + i as f64 * (CHART_X1 - CHART_X0) / (n - 1) as f64
-        }
-    };
-    let mut pts = String::new();
-    for (i, wk) in weeks.iter().enumerate() {
-        if i > 0 {
-            pts += " ";
-        }
-        pts += &format!("{},{}", f1s(x(i)), f1s(y(wk.mean)));
-        chart.dots.push(ChartDot {
-            x: f1s(x(i)),
-            y: f1s(y(wk.mean)),
-            title: format!(
-                "{} — {} {}/5",
-                tr(lang, "stats.week_tip", &[FmtArg::Str(date_dmy(&wk.monday))]),
-                tr(lang, "stats.conf_title", &[]),
-                decimal(lang, wk.mean)
-            ),
-        });
-    }
-    chart.mean_pts = pts;
-    if n > 0 {
-        chart.first = weeks[0].monday.clone();
-        chart.last = weeks[n - 1].monday.clone();
-        chart.first_x = f1s(x(0));
-        chart.last_x = f1s(x(n - 1));
-        chart.single = n == 1;
-    }
-    chart
 }
 
 #[derive(Debug, Clone, Default, Serialize)]
@@ -480,79 +240,30 @@ pub fn current_streak(days: &[DayTotal], today: &str) -> i64 {
     streak
 }
 
-pub fn build_const_chart(counts: &[WeekCount]) -> DistChart {
-    let max_days = counts.iter().map(|c| c.days).max().unwrap_or(0);
-    const PLOT_TOP: f64 = 14.0;
-    const PLOT_BOT: f64 = 150.0;
-    let n = counts.len();
-    let slot = (CHART_X1 - CHART_X0) / n as f64;
-    let bar_w = slot * 0.55;
-    let mut chart = DistChart::default();
-    for (i, c) in counts.iter().enumerate() {
-        let h = if max_days > 0 {
-            c.days as f64 / max_days as f64 * (PLOT_BOT - PLOT_TOP)
-        } else {
-            0.0
-        };
-        let x = CHART_X0 + slot * i as f64 + (slot - bar_w) / 2.0;
-        let step = n.div_ceil(8);
-        let label = if i % step == 0 || i == n - 1 {
-            date_dmy(&c.monday)[..5].to_string()
-        } else {
-            String::new()
-        };
-        chart.bars.push(DistBar {
-            x: f1s(x),
-            y: f1s(PLOT_BOT - h),
-            w: f1s(bar_w),
-            h: f1s(h),
-            cx: f1s(x + bar_w / 2.0),
-            count_y: f1s(PLOT_BOT - h - 6.0),
-            count: c.days,
-            label,
-        });
-    }
-    chart
-}
-
+/// The statistic rows of the diary page: study time and
+/// coverage per audition.
 #[derive(Debug, Clone, Default, Serialize)]
 pub struct DiaryStats {
-    #[serde(rename = "Dist")]
-    pub dist: DistChart,
-    #[serde(rename = "DistPieces")]
-    pub dist_pieces: i64,
-    #[serde(rename = "HasDist")]
-    pub has_dist: bool,
-    #[serde(rename = "Weeks")]
-    pub weeks: WeekChart,
-    #[serde(rename = "HasWeeks")]
-    pub has_weeks: bool,
     #[serde(rename = "Auditions")]
     pub auditions: Vec<StatRow>,
     #[serde(rename = "Coverage")]
     pub coverage: Vec<StatRow>,
-    #[serde(rename = "Conf")]
-    pub conf: WeekChart,
-    #[serde(rename = "HasConf")]
-    pub has_conf: bool,
-    #[serde(rename = "Const")]
-    pub konst: DistChart,
-    #[serde(rename = "HasConst")]
-    pub has_const: bool,
-    #[serde(rename = "Streak")]
-    pub streak: i64,
 }
 
-/// One distribution band of piece study totals.
+/// One distribution band of piece study totals, by its
+/// minute edges. The app formats the range label.
 #[derive(Debug, Clone, Default, Serialize)]
 pub struct DistBand {
-    #[serde(rename = "Label")]
-    pub label: String,
+    #[serde(rename = "MinMinutes")]
+    pub min_minutes: i64,
+    #[serde(rename = "MaxMinutes")]
+    pub max_minutes: i64,
     #[serde(rename = "Count")]
     pub count: i64,
 }
 
-/// The diary statistics aggregates before chart rendering.
+/// The diary statistics aggregates. The app draws
+/// the charts from these values.
 #[derive(Debug, Clone, Default, Serialize)]
 pub struct RawDiaryStats {
     #[serde(rename = "Dist")]
@@ -638,7 +349,8 @@ impl App {
                 } else {
                     0
                 },
-                val: dur(minutes),
+                minutes,
+                ..Default::default()
             })
             .collect())
     }
@@ -696,7 +408,9 @@ impl App {
             coverage.push(StatRow {
                 name,
                 pct,
-                val: format!("{touched}/{total} · {pct}%"),
+                touched,
+                total,
+                ..Default::default()
             });
         }
         Ok(coverage)
@@ -736,7 +450,8 @@ impl App {
                 .iter()
                 .enumerate()
                 .map(|(bucket, count)| DistBand {
-                    label: dist_label(bucket),
+                    min_minutes: DIST_EDGES[bucket],
+                    max_minutes: DIST_EDGES[bucket + 1],
                     count: *count,
                 })
                 .collect(),
@@ -748,36 +463,11 @@ impl App {
         })
     }
 
-    pub fn diary_stats(&self, user_id: i64, lang: &str) -> Result<DiaryStats> {
-        let mut out = DiaryStats::default();
-        let totals = self.piece_totals(user_id)?;
-        if !totals.is_empty() {
-            out.dist = build_dist_chart(&totals);
-            out.dist_pieces = totals.len() as i64;
-            out.has_dist = true;
-        }
-        let days = self.day_totals(user_id)?;
-        let weeks = aggregate_weeks(&days);
-        if !weeks.is_empty() {
-            out.weeks = build_week_chart(&weeks, lang);
-            out.has_weeks = true;
-        }
-        let counts = week_counts(&days);
-        if !counts.is_empty() {
-            out.konst = build_const_chart(&counts);
-            out.has_const = true;
-        }
-        out.streak = current_streak(&days, &crate::db::today_str());
-        out.auditions = self.audition_time_rows(user_id)?;
-        out.coverage = self.coverage_rows(user_id)?;
-        // Mean confidence of studied, rated sessions, by week.
-        let conf_rows = self.conf_rows(user_id)?;
-        let cweeks = aggregate_conf_weeks(&conf_rows);
-        if !cweeks.is_empty() {
-            out.conf = build_conf_chart(&cweeks, lang);
-            out.has_conf = true;
-        }
-        Ok(out)
+    pub fn diary_stats(&self, user_id: i64) -> Result<DiaryStats> {
+        Ok(DiaryStats {
+            auditions: self.audition_time_rows(user_id)?,
+            coverage: self.coverage_rows(user_id)?,
+        })
     }
 }
 
@@ -789,13 +479,11 @@ mod tests {
     const UID: i64 = 1;
 
     #[test]
-    fn buckets_and_labels() {
+    fn buckets() {
         assert_eq!(dist_bucket(0), 0);
         assert_eq!(dist_bucket(14), 0);
         assert_eq!(dist_bucket(15), 1);
         assert_eq!(dist_bucket(500), 4);
-        assert_eq!(dist_label(0), "< 15m");
-        assert_eq!(dist_label(1), "15m–30m");
     }
 
     #[test]
@@ -864,14 +552,6 @@ mod tests {
         let counts = week_counts(&days);
         assert_eq!(counts.len(), 3);
         assert_eq!(counts[1].days, 0);
-    }
-
-    #[test]
-    fn dist_chart_has_five_bars() {
-        let chart = build_dist_chart(&[10, 20, 70, 300]);
-        assert_eq!(chart.bars.len(), 5);
-        assert_eq!(chart.bars[0].count, 1);
-        assert_eq!(chart.bars[4].count, 1);
     }
 
     // ---------- coverage batch: pure functions ----------
@@ -966,102 +646,6 @@ mod tests {
         assert_eq!(current_streak(&days, "not-a-date"), 0);
         assert_eq!(current_streak(&[], "2026-10-14"), 0);
         assert_eq!(current_streak(&days, "2026-10-14"), 1);
-    }
-
-    // ---------- coverage batch: chart builders ----------
-
-    #[test]
-    fn dist_chart_zero_and_empty() {
-        let chart = build_dist_chart(&[0, -10, 20]);
-        assert_eq!(chart.bars.len(), 5);
-        assert_eq!(chart.bars[0].count, 0);
-        assert_eq!(chart.bars[1].count, 1);
-        let chart = build_dist_chart(&[]);
-        assert_eq!(chart.bars.len(), 5);
-        assert!(chart.bars.iter().all(|b| b.count == 0 && b.h == "0.0"));
-    }
-
-    #[test]
-    fn week_chart_empty_single_and_floor() {
-        let chart = build_week_chart(&[], "en");
-        assert!(chart.dots.is_empty());
-        assert_eq!(chart.grid.len(), 4);
-        assert!(!chart.single);
-        let one = vec![WeekPoint {
-            monday: "2026-10-12".into(),
-            mean: 1.0,
-            p95: 2.0,
-            p05: 0.5,
-            days: 2,
-        }];
-        let chart = build_week_chart(&one, "en");
-        assert!(chart.single);
-        assert_eq!(chart.first_x, chart.last_x);
-        let zero = vec![WeekPoint {
-            monday: "2026-10-12".into(),
-            mean: 0.0,
-            p95: 0.0,
-            p05: 0.0,
-            days: 1,
-        }];
-        let chart = build_week_chart(&zero, "it");
-        assert_eq!(chart.dots.len(), 1);
-        assert_eq!(chart.grid.len(), 4);
-    }
-
-    #[test]
-    fn conf_chart_shapes() {
-        let chart = build_conf_chart(&[], "en");
-        assert_eq!(chart.grid.len(), 6);
-        assert!(chart.dots.is_empty());
-        let one = vec![ConfWeek {
-            monday: "2026-10-12".into(),
-            mean: 3.0,
-        }];
-        let chart = build_conf_chart(&one, "en");
-        assert!(chart.single);
-        let two = vec![
-            ConfWeek {
-                monday: "2026-10-12".into(),
-                mean: 3.0,
-            },
-            ConfWeek {
-                monday: "2026-10-19".into(),
-                mean: 4.0,
-            },
-        ];
-        let chart = build_conf_chart(&two, "en");
-        assert_eq!(chart.dots.len(), 2);
-        assert!(chart.mean_pts.contains(' '));
-        assert!(!chart.single);
-    }
-
-    #[test]
-    fn const_chart_labels_and_zero() {
-        assert!(build_const_chart(&[]).bars.is_empty());
-        let first = chrono::NaiveDate::from_ymd_opt(2026, 9, 7).unwrap();
-        let counts: Vec<WeekCount> = (0..10)
-            .map(|i| WeekCount {
-                monday: (first + chrono::Duration::days(7 * i))
-                    .format("%Y-%m-%d")
-                    .to_string(),
-                days: 0,
-            })
-            .collect();
-        let chart = build_const_chart(&counts);
-        assert_eq!(chart.bars.len(), 10);
-        assert!(chart.bars.iter().all(|b| b.h == "0.0"));
-        // Step is 2 for ten bars: odd bars stay unlabeled, the last
-        // bar always carries its label.
-        assert_eq!(chart.bars[1].label, "");
-        assert!(!chart.bars[9].label.is_empty());
-        let counts = vec![WeekCount {
-            monday: "2026-10-12".into(),
-            days: 3,
-        }];
-        let chart = build_const_chart(&counts);
-        assert_eq!(chart.bars[0].label, "12/10");
-        assert_eq!(chart.bars[0].count, 3);
     }
 
     // ---------- coverage batch: App aggregations ----------
@@ -1163,7 +747,7 @@ mod tests {
         assert_eq!(rows.len(), 4);
         assert_eq!(rows[0].name, "A1: Cello (Fila)");
         assert_eq!(rows[0].pct, 100);
-        assert_eq!(rows[0].val, "3:09h");
+        assert_eq!(rows[0].minutes, 189);
         let a2 = rows.iter().find(|r| r.name == "A2: Cello (Fila)").unwrap();
         assert_eq!(a2.pct, 13);
         let coverage = app.coverage_rows(UID).unwrap();
@@ -1181,20 +765,25 @@ mod tests {
             .collect();
         assert_eq!(ours.len(), 3);
         let a1 = ours.iter().find(|r| r.name == "A1: Cello (Fila)").unwrap();
-        assert_eq!(a1.val, "2/3 · 66%");
+        assert_eq!((a1.touched, a1.total, a1.pct), (2, 3, 66));
         let a2 = ours.iter().find(|r| r.name == "A2: Cello (Fila)").unwrap();
         // The unrated mock item belongs to A1: it touches
         // nothing for A2, and no A2 piece has recent study time.
-        assert_eq!(a2.val, "0/2 · 0%");
+        assert_eq!((a2.touched, a2.total, a2.pct), (0, 2, 0));
         let a3 = ours.iter().find(|r| r.name == "A3: Cello (Fila)").unwrap();
-        assert_eq!(a3.val, "1/1 · 100%");
-        let stats = app.diary_stats(UID, "en").unwrap();
-        assert!(stats.has_dist);
-        assert_eq!(stats.dist_pieces, 4);
-        assert!(stats.has_weeks);
-        assert!(stats.has_const);
-        assert!(stats.has_conf);
-        assert_eq!(stats.streak, 1);
+        assert_eq!((a3.touched, a3.total, a3.pct), (1, 1, 100));
+        let stats = app.diary_stats(UID).unwrap();
+        let raw = app.raw_diary_stats(UID).unwrap();
+        assert_eq!(raw.dist_pieces, 4);
+        assert_eq!(raw.dist.len(), 5);
+        assert_eq!((raw.dist[0].min_minutes, raw.dist[0].max_minutes), (0, 15));
+        assert_eq!(
+            (raw.dist[4].min_minutes, raw.dist[4].max_minutes),
+            (120, 240)
+        );
+        assert!(!raw.weeks.is_empty());
+        assert!(!raw.week_counts.is_empty());
+        assert_eq!(raw.streak, 1);
         assert_eq!(stats.auditions.len(), 4);
         let ours: Vec<_> = stats
             .coverage
@@ -1222,13 +811,13 @@ mod tests {
             app.coverage_rows(UID)
                 .unwrap()
                 .iter()
-                .all(|r| r.val.starts_with("0/"))
+                .all(|r| r.touched == 0)
         );
-        let stats = app.diary_stats(UID, "en").unwrap();
-        assert!(!stats.has_dist);
-        assert!(!stats.has_weeks);
-        assert!(!stats.has_const);
-        assert!(!stats.has_conf);
-        assert_eq!(stats.streak, 0);
+        let stats = app.diary_stats(UID).unwrap();
+        assert!(stats.auditions.is_empty());
+        let raw = app.raw_diary_stats(UID).unwrap();
+        assert_eq!(raw.dist_pieces, 0);
+        assert!(raw.weeks.is_empty());
+        assert_eq!(raw.streak, 0);
     }
 }

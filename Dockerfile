@@ -12,7 +12,6 @@ WORKDIR /src
 RUN apk add --no-cache musl-dev=1.2.6-r3
 COPY backend/Cargo.toml backend/Cargo.lock ./
 COPY backend/src ./src
-COPY backend/locales ./locales
 RUN cargo build --release --locked \
   && mkdir -p /out/data \
   && cp target/release/praeludium /out/praeludium

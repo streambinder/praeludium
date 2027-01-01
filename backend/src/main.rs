@@ -105,14 +105,12 @@ async fn go_method_not_allowed(
 ) -> axum::response::Response {
     use axum::response::IntoResponse;
     let is_api = req.uri().path().starts_with("/api/");
-    let lang = praeludium::handlers::req_lang(req.headers());
     let resp = next.run(req).await;
     if resp.status() != axum::http::StatusCode::METHOD_NOT_ALLOWED {
         return resp;
     }
     if is_api {
         return praeludium::api::error_response(praeludium::handlers::OpError::new(
-            &lang,
             axum::http::StatusCode::METHOD_NOT_ALLOWED,
             "method_not_allowed",
             "err.method_not_allowed",

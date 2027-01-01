@@ -30,15 +30,14 @@ use utoipa_axum::routes;
 
 // ---------- error body ----------
 
-/// One API failure: a stable code, the localized message
-/// key the app renders, the message in the request
-/// language, and its interpolation arguments.
+/// One API failure: a stable code, the message key
+/// the app translates, and its interpolation
+/// arguments. No localized text crosses the wire.
 #[derive(Debug, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct ErrorBody {
     pub code: String,
     pub message_key: String,
-    pub message: String,
     pub message_args: Vec<String>,
 }
 
@@ -47,7 +46,6 @@ impl From<&OpError> for ErrorBody {
         ErrorBody {
             code: err.code.to_string(),
             message_key: err.message_key.to_string(),
-            message: err.message.clone(),
             message_args: err.args.clone(),
         }
     }
@@ -88,17 +86,11 @@ async fn json_body<T: serde::de::DeserializeOwned>(
     req: axum::extract::Request,
 ) -> OpResult<(HeaderMap, T)> {
     let (parts, body) = req.into_parts();
-    let lang = req_lang(&parts.headers);
-    let bytes = axum::body::to_bytes(body, 8 << 20).await.map_err(|err| {
-        OpError::literal(
-            StatusCode::BAD_REQUEST,
-            "invalid_body",
-            "err.invalid_body",
-            err.to_string(),
-        )
-    })?;
+    let bytes = axum::body::to_bytes(body, 8 << 20)
+        .await
+        .map_err(|_| OpError::bad_request("invalid_body", "err.invalid_body"))?;
     let value = serde_json::from_slice(&bytes)
-        .map_err(|_| OpError::bad_request(&lang, "invalid_body", "err.invalid_body"))?;
+        .map_err(|_| OpError::bad_request("invalid_body", "err.invalid_body"))?;
     Ok((parts.headers, value))
 }
 
@@ -810,8 +802,12 @@ impl From<&AuditionDetailData> for AuditionDetail {
 pub struct StatRow {
     pub name: String,
     pub pct: i64,
-    /// Display-ready value, duration or fraction.
-    pub val: String,
+    /// Study minutes of a time row, 0 on a coverage row.
+    pub minutes: i64,
+    /// Touched pieces of a coverage row.
+    pub touched: i64,
+    /// Total pieces of a coverage row, 0 on a time row.
+    pub total: i64,
 }
 
 impl From<&crate::stats::StatRow> for StatRow {
@@ -819,7 +815,9 @@ impl From<&crate::stats::StatRow> for StatRow {
         StatRow {
             name: r.name.clone(),
             pct: r.pct,
-            val: r.val.clone(),
+            minutes: r.minutes,
+            touched: r.touched,
+            total: r.total,
         }
     }
 }
@@ -827,7 +825,9 @@ impl From<&crate::stats::StatRow> for StatRow {
 #[derive(Debug, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct DistBand {
-    pub label: String,
+    /// Band edges in minutes. The app formats the label.
+    pub min_minutes: i64,
+    pub max_minutes: i64,
     pub count: i64,
 }
 
@@ -952,7 +952,8 @@ impl From<&DiaryData> for Diary {
                     .dist
                     .iter()
                     .map(|b| DistBand {
-                        label: b.label.clone(),
+                        min_minutes: b.min_minutes,
+                        max_minutes: b.max_minutes,
                         count: b.count,
                     })
                     .collect(),
@@ -1111,8 +1112,11 @@ pub struct PieceScore {
     pub in_top: bool,
     pub forecast_date: String,
     pub forecast_score: f64,
-    /// Localized forecast reason, empty when in the top 8.
-    pub forecast_why: String,
+    /// Forecast reason kind the app translates: after,
+    /// urgency, threshold, or empty in the top 8.
+    pub forecast_reason_kind: String,
+    /// Audition name the forecast reason names.
+    pub forecast_reason_name: String,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -1171,7 +1175,8 @@ impl From<&PieceDetailData> for PieceDetail {
                 in_top: d.score.in_top,
                 forecast_date: d.score.forecast_date.clone(),
                 forecast_score: d.score.forecast_score,
-                forecast_why: d.score.forecast_why.clone(),
+                forecast_reason_kind: d.score.forecast_reason_kind.clone(),
+                forecast_reason_name: d.score.forecast_reason_name.clone(),
             },
             recordings: d
                 .recordings
@@ -1503,11 +1508,11 @@ pub struct UploadForm {
 /// setting first, then the cookie, then auto.
 fn language_choice(app: &Shared, user_id: i64, headers: &HeaderMap) -> String {
     if let Ok(Some(stored)) = app.user_setting(user_id, "language")
-        && (stored == "auto" || crate::i18n::lang_supported(&stored))
+        && (stored == "auto" || crate::language::lang_supported(&stored))
     {
         return stored;
     }
-    crate::i18n::lang_choice(crate::handlers::cookie_value(headers, "lang").as_deref())
+    crate::language::lang_choice(crate::handlers::cookie_value(headers, "lang").as_deref())
 }
 
 // ---------- handlers: today ----------
@@ -1517,12 +1522,8 @@ fn language_choice(app: &Shared, user_id: i64, headers: &HeaderMap) -> String {
     (status = 200, body = Today),
     (status = 500, body = ErrorBody),
 ))]
-async fn get_today(
-    State(app): State<Shared>,
-    Extension(user): Extension<AuthUser>,
-    headers: HeaderMap,
-) -> Response {
-    match today_data(&app, user.user_id, &req_lang(&headers)) {
+async fn get_today(State(app): State<Shared>, Extension(user): Extension<AuthUser>) -> Response {
+    match today_data(&app, user.user_id) {
         Ok(data) => ok(&Today::from(&data)),
         Err(e) => error_response(e),
     }
@@ -1539,14 +1540,13 @@ async fn post_availability(
     Extension(user): Extension<AuthUser>,
     req: axum::extract::Request,
 ) -> Response {
-    let (headers, input): (HeaderMap, AvailabilityInput) = match json_body(req).await {
+    let (_headers, input): (HeaderMap, AvailabilityInput) = match json_body(req).await {
         Ok(v) => v,
         Err(e) => return error_response(e),
     };
     match add_availability(
         &app,
         user.user_id,
-        &req_lang(&headers),
         input.date.as_deref().unwrap_or(""),
         &input.start,
         &input.end,
@@ -1566,14 +1566,12 @@ async fn post_availability(
 async fn delete_availability_handler(
     State(app): State<Shared>,
     Extension(user): Extension<AuthUser>,
-    headers: HeaderMap,
     Path(id): Path<String>,
 ) -> Response {
-    let lang = req_lang(&headers);
     let parsed: i64 = id.parse().unwrap_or(0);
     match delete_availability(&app, user.user_id, parsed) {
         Ok(true) => no_content(),
-        Ok(false) => error_response(OpError::not_found(&lang)),
+        Ok(false) => error_response(OpError::not_found()),
         Err(e) => error_response(e),
     }
 }
@@ -1589,7 +1587,7 @@ async fn post_session(
     Extension(user): Extension<AuthUser>,
     req: axum::extract::Request,
 ) -> Response {
-    let (headers, input): (HeaderMap, SessionInputBody) = match json_body(req).await {
+    let (_headers, input): (HeaderMap, SessionInputBody) = match json_body(req).await {
         Ok(v) => v,
         Err(e) => return error_response(e),
     };
@@ -1602,7 +1600,7 @@ async fn post_session(
         bpm: input.bpm,
         segment_id: input.segment_id,
     };
-    match log_session(&app, user.user_id, &req_lang(&headers), &input) {
+    match log_session(&app, user.user_id, &input) {
         Ok(v) => created(&Session::from(&v)),
         Err(e) => error_response(e),
     }
@@ -1619,17 +1617,11 @@ async fn post_session_skip(
     Extension(user): Extension<AuthUser>,
     req: axum::extract::Request,
 ) -> Response {
-    let (headers, input): (HeaderMap, SkipInput) = match json_body(req).await {
+    let (_headers, input): (HeaderMap, SkipInput) = match json_body(req).await {
         Ok(v) => v,
         Err(e) => return error_response(e),
     };
-    match mark_session(
-        &app,
-        user.user_id,
-        &req_lang(&headers),
-        input.piece_id,
-        "skipped",
-    ) {
+    match mark_session(&app, user.user_id, input.piece_id, "skipped") {
         Ok(v) => created(&Session::from(&v)),
         Err(e) => error_response(e),
     }
@@ -1644,14 +1636,12 @@ async fn post_session_skip(
 async fn delete_session_handler(
     State(app): State<Shared>,
     Extension(user): Extension<AuthUser>,
-    headers: HeaderMap,
     Path(id): Path<String>,
 ) -> Response {
-    let lang = req_lang(&headers);
     let parsed: i64 = id.parse().unwrap_or(0);
     match delete_session(&app, user.user_id, parsed) {
         Ok(true) => no_content(),
-        Ok(false) => error_response(OpError::not_found(&lang)),
+        Ok(false) => error_response(OpError::not_found()),
         Err(e) => error_response(e),
     }
 }
@@ -1671,14 +1661,12 @@ async fn delete_session_handler(
 async fn get_pieces(
     State(app): State<Shared>,
     Extension(user): Extension<AuthUser>,
-    headers: HeaderMap,
     uri: axum::http::Uri,
 ) -> Response {
     let form = crate::handlers::QueryParams::parse(uri.query().unwrap_or(""));
     let data = pieces_data(
         &app,
         user.user_id,
-        &req_lang(&headers),
         form.int("audition", 0),
         form.get("kind").to_string(),
         form.get("q").to_string(),
@@ -1703,11 +1691,10 @@ async fn get_pieces(
 async fn get_piece(
     State(app): State<Shared>,
     Extension(user): Extension<AuthUser>,
-    headers: HeaderMap,
     Path(id): Path<String>,
     uri: axum::http::Uri,
 ) -> Response {
-    match piece_detail_data(&app, user.user_id, &headers, &id, uri.query().unwrap_or("")) {
+    match piece_detail_data(&app, user.user_id, &id, uri.query().unwrap_or("")) {
         Ok(data) => ok(&PieceDetail::from(&data)),
         Err(e) => error_response(e),
     }
@@ -1727,17 +1714,11 @@ async fn put_baseline(
     Path(id): Path<String>,
     req: axum::extract::Request,
 ) -> Response {
-    let (headers, input): (HeaderMap, BaselineInput) = match json_body(req).await {
+    let (_headers, input): (HeaderMap, BaselineInput) = match json_body(req).await {
         Ok(v) => v,
         Err(e) => return error_response(e),
     };
-    match set_baseline(
-        &app,
-        user.user_id,
-        &req_lang(&headers),
-        &id,
-        input.confidence,
-    ) {
+    match set_baseline(&app, user.user_id, &id, input.confidence) {
         Ok(outcome) => ok(&BaselineResult::from(&outcome)),
         Err(e) => error_response(e),
     }
@@ -1754,12 +1735,10 @@ async fn put_baseline(
 async fn post_recording(
     State(app): State<Shared>,
     Extension(user): Extension<AuthUser>,
-    headers: HeaderMap,
     Path(id): Path<String>,
     req: axum::extract::Request,
 ) -> Response {
-    let lang = req_lang(&headers);
-    let piece = match app.piece_or_err(user.user_id, &lang, &id) {
+    let piece = match app.piece_or_err(user.user_id, &id) {
         Ok(p) => p,
         Err(e) => return error_response(e),
     };
@@ -1767,7 +1746,7 @@ async fn post_recording(
         Ok(v) => v,
         Err(e) => return error_response(e),
     };
-    match store_recording(&app, user.user_id, &lang, &piece, parts) {
+    match store_recording(&app, user.user_id, &piece, parts) {
         Ok(rec) => created(&Recording::from(&rec)),
         Err(e) => error_response(e),
     }
@@ -1788,12 +1767,11 @@ async fn post_recording(
 async fn get_auditions(
     State(app): State<Shared>,
     Extension(user): Extension<AuthUser>,
-    headers: HeaderMap,
     uri: axum::http::Uri,
 ) -> Response {
     let form = crate::handlers::QueryParams::parse(uri.query().unwrap_or(""));
     let all = form.get("all") == "true";
-    match auditions_data(&app, user.user_id, &req_lang(&headers), all) {
+    match auditions_data(&app, user.user_id, all) {
         Ok(data) => ok(&AuditionsPage::from(&data)),
         Err(e) => error_response(e),
     }
@@ -1810,15 +1788,14 @@ async fn put_auditions_order(
     Extension(user): Extension<AuthUser>,
     req: axum::extract::Request,
 ) -> Response {
-    let (headers, input): (HeaderMap, OrderInput) = match json_body(req).await {
+    let (_headers, input): (HeaderMap, OrderInput) = match json_body(req).await {
         Ok(v) => v,
         Err(e) => return error_response(e),
     };
-    let lang = req_lang(&headers);
     if let Err(e) = apply_audition_order(&app, user.user_id, &input.order, &db::today_str()) {
         return error_response(OpError::internal(&e));
     }
-    match auditions_data(&app, user.user_id, &lang, true) {
+    match auditions_data(&app, user.user_id, true) {
         Ok(data) => ok(&AuditionsPage::from(&data)),
         Err(e) => error_response(e),
     }
@@ -1833,10 +1810,9 @@ async fn put_auditions_order(
 async fn get_audition(
     State(app): State<Shared>,
     Extension(user): Extension<AuthUser>,
-    headers: HeaderMap,
     Path(id): Path<String>,
 ) -> Response {
-    match audition_detail_data(&app, user.user_id, &req_lang(&headers), &id) {
+    match audition_detail_data(&app, user.user_id, &id) {
         Ok(data) => ok(&AuditionDetail::from(&data)),
         Err(e) => error_response(e),
     }
@@ -1856,11 +1832,11 @@ async fn put_enrollment(
     Path(id): Path<String>,
     req: axum::extract::Request,
 ) -> Response {
-    let (headers, input): (HeaderMap, EnrollmentInput) = match json_body(req).await {
+    let (_headers, input): (HeaderMap, EnrollmentInput) = match json_body(req).await {
         Ok(v) => v,
         Err(e) => return error_response(e),
     };
-    match set_enrollment(&app, user.user_id, &req_lang(&headers), &id, input.enrolled) {
+    match set_enrollment(&app, user.user_id, &id, input.enrolled) {
         Ok(c) => ok(&EnrollmentResult {
             audition: Audition::from(&c),
         }),
@@ -1877,10 +1853,9 @@ async fn put_enrollment(
 async fn get_mock_setup(
     State(app): State<Shared>,
     Extension(user): Extension<AuthUser>,
-    headers: HeaderMap,
     Path(id): Path<String>,
 ) -> Response {
-    match mock_setup_data(&app, user.user_id, &req_lang(&headers), &id) {
+    match mock_setup_data(&app, user.user_id, &id) {
         Ok(data) => ok(&MockSetup::from(&data)),
         Err(e) => error_response(e),
     }
@@ -1900,11 +1875,10 @@ async fn post_mock(
     Path(id): Path<String>,
     req: axum::extract::Request,
 ) -> Response {
-    let (headers, input): (HeaderMap, MockCreateInput) = match json_body(req).await {
+    let (_headers, input): (HeaderMap, MockCreateInput) = match json_body(req).await {
         Ok(v) => v,
         Err(e) => return error_response(e),
     };
-    let lang = req_lang(&headers);
     let input = MockInput {
         round_id: input.round_id,
         best_only: input.best_only.unwrap_or(false),
@@ -1912,13 +1886,11 @@ async fn post_mock(
         count: input.count,
         record: input.record.unwrap_or(false),
     };
-    match create_mock(&app, user.user_id, &lang, &id, &input) {
-        Ok((_c, mock_id)) => {
-            match mock_run_data(&app, user.user_id, &lang, None, &mock_id.to_string()) {
-                Ok(data) => created(&MockRun::from(&data)),
-                Err(e) => error_response(e),
-            }
-        }
+    match create_mock(&app, user.user_id, &id, &input) {
+        Ok((_c, mock_id)) => match mock_run_data(&app, user.user_id, None, &mock_id.to_string()) {
+            Ok(data) => created(&MockRun::from(&data)),
+            Err(e) => error_response(e),
+        },
         Err(e) => error_response(e),
     }
 }
@@ -1932,10 +1904,9 @@ async fn post_mock(
 async fn get_readiness(
     State(app): State<Shared>,
     Extension(user): Extension<AuthUser>,
-    headers: HeaderMap,
     Path(id): Path<String>,
 ) -> Response {
-    match readiness_data(&app, user.user_id, &req_lang(&headers), &id) {
+    match readiness_data(&app, user.user_id, &id) {
         Ok(data) => ok(&Readiness::from(&data)),
         Err(e) => error_response(e),
     }
@@ -1952,10 +1923,9 @@ async fn get_readiness(
 async fn get_mock(
     State(app): State<Shared>,
     Extension(user): Extension<AuthUser>,
-    headers: HeaderMap,
     Path(mock_id): Path<String>,
 ) -> Response {
-    match mock_run_data(&app, user.user_id, &req_lang(&headers), None, &mock_id) {
+    match mock_run_data(&app, user.user_id, None, &mock_id) {
         Ok(data) => ok(&MockRun::from(&data)),
         Err(e) => error_response(e),
     }
@@ -1975,22 +1945,20 @@ async fn post_mock_rate(
     Path(mock_id): Path<String>,
     req: axum::extract::Request,
 ) -> Response {
-    let (headers, input): (HeaderMap, MockRateInput) = match json_body(req).await {
+    let (_headers, input): (HeaderMap, MockRateInput) = match json_body(req).await {
         Ok(v) => v,
         Err(e) => return error_response(e),
     };
-    let lang = req_lang(&headers);
     match rate_mock_item(
         &app,
         user.user_id,
-        &lang,
         None,
         &mock_id,
         input.item_id,
         input.confidence,
         input.note.as_deref().unwrap_or(""),
     ) {
-        Ok((_c, id)) => match mock_run_data(&app, user.user_id, &lang, None, &id.to_string()) {
+        Ok((_c, id)) => match mock_run_data(&app, user.user_id, None, &id.to_string()) {
             Ok(data) => ok(&MockRun::from(&data)),
             Err(e) => error_response(e),
         },
@@ -2012,13 +1980,12 @@ async fn post_mock_skip(
     Path(mock_id): Path<String>,
     req: axum::extract::Request,
 ) -> Response {
-    let (headers, input): (HeaderMap, MockSkipInput) = match json_body(req).await {
+    let (_headers, input): (HeaderMap, MockSkipInput) = match json_body(req).await {
         Ok(v) => v,
         Err(e) => return error_response(e),
     };
-    let lang = req_lang(&headers);
-    match skip_mock_item(&app, user.user_id, &lang, None, &mock_id, input.item_id) {
-        Ok((_c, id)) => match mock_run_data(&app, user.user_id, &lang, None, &id.to_string()) {
+    match skip_mock_item(&app, user.user_id, None, &mock_id, input.item_id) {
+        Ok((_c, id)) => match mock_run_data(&app, user.user_id, None, &id.to_string()) {
             Ok(data) => ok(&MockRun::from(&data)),
             Err(e) => error_response(e),
         },
@@ -2035,10 +2002,9 @@ async fn post_mock_skip(
 async fn delete_mock_handler(
     State(app): State<Shared>,
     Extension(user): Extension<AuthUser>,
-    headers: HeaderMap,
     Path(mock_id): Path<String>,
 ) -> Response {
-    match delete_mock(&app, user.user_id, &req_lang(&headers), None, &mock_id) {
+    match delete_mock(&app, user.user_id, None, &mock_id) {
         Ok(_) => no_content(),
         Err(e) => error_response(e),
     }
@@ -2057,12 +2023,11 @@ async fn delete_mock_handler(
 async fn get_diary(
     State(app): State<Shared>,
     Extension(user): Extension<AuthUser>,
-    headers: HeaderMap,
     uri: axum::http::Uri,
 ) -> Response {
     let form = crate::handlers::QueryParams::parse(uri.query().unwrap_or(""));
     let page = form.get("page").parse::<i64>().unwrap_or(1);
-    match diary_data(&app, user.user_id, &req_lang(&headers), page, form.get("c")) {
+    match diary_data(&app, user.user_id, page, form.get("c")) {
         Ok(data) => ok(&Diary::from(&data)),
         Err(e) => error_response(e),
     }
@@ -2077,10 +2042,9 @@ async fn get_diary(
 async fn get_diary_day(
     State(app): State<Shared>,
     Extension(user): Extension<AuthUser>,
-    headers: HeaderMap,
     Path(date): Path<String>,
 ) -> Response {
-    match diary_day_data(&app, user.user_id, &req_lang(&headers), &date) {
+    match diary_day_data(&app, user.user_id, &date) {
         Ok(data) => ok(&DiaryDay::from(&data)),
         Err(e) => error_response(e),
     }
@@ -2100,7 +2064,7 @@ async fn get_settings(
 ) -> Response {
     let lang = req_lang(&headers);
     let choice = language_choice(&app, user.user_id, &headers);
-    match settings_data(&app, user.user_id, &lang, choice) {
+    match settings_data(&app, user.user_id, choice) {
         Ok(data) => ok(&Settings::from_data(&data, &lang)),
         Err(e) => error_response(e),
     }
@@ -2130,11 +2094,11 @@ async fn put_settings(
         ("diff_horizon", input.diff_horizon),
         ("diff_boost", input.diff_boost),
     ];
-    if let Err(e) = save_settings(&app, user.user_id, &lang, &values) {
+    if let Err(e) = save_settings(&app, user.user_id, &values) {
         return error_response(e);
     }
     let choice = language_choice(&app, user.user_id, &headers);
-    match settings_data(&app, user.user_id, &lang, choice) {
+    match settings_data(&app, user.user_id, choice) {
         Ok(data) => ok(&Settings::from_data(&data, &lang)),
         Err(e) => error_response(e),
     }
@@ -2155,7 +2119,7 @@ async fn put_language(
         Ok(v) => v,
         Err(e) => return error_response(e),
     };
-    let cookie = match language_cookie(&req_lang(&headers), &input.language) {
+    let cookie = match language_cookie(&input.language) {
         Ok(v) => v,
         Err(e) => return error_response(e),
     };
@@ -2197,7 +2161,7 @@ async fn get_recording_audio(
     headers: HeaderMap,
     Path(id): Path<String>,
 ) -> Response {
-    match recording_or_err(&app, user.user_id, &req_lang(&headers), &id) {
+    match recording_or_err(&app, user.user_id, &id) {
         Ok(rec) => serve_recording_file(&app, &headers, &rec),
         Err(e) => error_response(e),
     }
@@ -2212,10 +2176,9 @@ async fn get_recording_audio(
 async fn delete_recording_handler(
     State(app): State<Shared>,
     Extension(user): Extension<AuthUser>,
-    headers: HeaderMap,
     Path(id): Path<String>,
 ) -> Response {
-    match delete_recording(&app, user.user_id, &req_lang(&headers), &id) {
+    match delete_recording(&app, user.user_id, &id) {
         Ok(_) => no_content(),
         Err(e) => error_response(e),
     }
@@ -2230,10 +2193,9 @@ async fn delete_recording_handler(
 async fn post_recording_share(
     State(app): State<Shared>,
     Extension(user): Extension<AuthUser>,
-    headers: HeaderMap,
     Path(id): Path<String>,
 ) -> Response {
-    match share_recording(&app, user.user_id, &req_lang(&headers), &id) {
+    match share_recording(&app, user.user_id, &id) {
         Ok(rec) => ok(&ShareResult {
             recording_id: rec.id,
             share_path: format!("/share/{}", rec.share_token),
@@ -2252,10 +2214,9 @@ async fn post_recording_share(
 async fn delete_recording_share(
     State(app): State<Shared>,
     Extension(user): Extension<AuthUser>,
-    headers: HeaderMap,
     Path(id): Path<String>,
 ) -> Response {
-    match revoke_share(&app, user.user_id, &req_lang(&headers), &id) {
+    match revoke_share(&app, user.user_id, &id) {
         Ok(_) => no_content(),
         Err(e) => error_response(e),
     }

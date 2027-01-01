@@ -149,7 +149,9 @@ async fn today_and_availability_flow() {
     assert_eq!(status, StatusCode::BAD_REQUEST);
     assert_eq!(body["code"], "time_invalid");
     assert_eq!(body["messageKey"], "err.time_invalid");
-    assert!(!body["message"].as_str().unwrap().is_empty());
+    // The wire carries no localized text: key and args only.
+    assert!(body.get("message").is_none());
+    assert_eq!(body["messageArgs"], serde_json::json!([]));
 
     let (status, _) = call(&r, req("DELETE", &format!("/api/availability/{id}"))).await;
     assert_eq!(status, StatusCode::NO_CONTENT);

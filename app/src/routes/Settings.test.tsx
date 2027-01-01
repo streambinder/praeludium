@@ -203,7 +203,9 @@ beforeEach(() => {
     ],
     profile_complete: true,
   }));
-  state.password.mockImplementation(async () => ({ message: "ok" }));
+  state.password.mockImplementation(async () => ({
+    messageKey: "auth.generic_message",
+  }));
   state.language.mockImplementation(async () => {
     const data = settingsData({ language: "it", languageChoice: "it" });
     state.settings = data;
@@ -227,12 +229,15 @@ describe("coefficients form", () => {
   });
 
   it("toasts the error and keeps the edits on failure", async () => {
-    state.coeffs.mockRejectedValue({ message: "boom" });
+    state.coeffs.mockRejectedValue({
+      messageKey: "err.internal",
+      messageArgs: [],
+    });
     await render();
     await setValue("settings-urgencyK", "2.5");
     await submit("settings-urgencyK");
     await until(() => vi.mocked(toast.error).mock.calls.length > 0);
-    expect(toast.error).toHaveBeenCalledWith("boom");
+    expect(toast.error).toHaveBeenCalledWith("internal error");
     expect(toast.success).not.toHaveBeenCalled();
     expect(field<HTMLInputElement>("settings-urgencyK").value).toBe("2.5");
   });
@@ -250,12 +255,15 @@ describe("language form", () => {
   });
 
   it("toasts the error and keeps the choice on failure", async () => {
-    state.language.mockRejectedValue({ message: "boom" });
+    state.language.mockRejectedValue({
+      messageKey: "err.internal",
+      messageArgs: [],
+    });
     await render();
     await setValue("settings-language", "de");
     await submit("settings-language");
     await until(() => vi.mocked(toast.error).mock.calls.length > 0);
-    expect(toast.error).toHaveBeenCalledWith("boom");
+    expect(toast.error).toHaveBeenCalledWith("internal error");
     expect(toast.success).not.toHaveBeenCalled();
     expect(field<HTMLSelectElement>("settings-language").value).toBe("de");
   });
@@ -343,7 +351,6 @@ describe("account section", () => {
     state.password.mockRejectedValue({
       code: "invalid_credentials",
       messageKey: "err.invalid_credentials",
-      message: "invalid email or password",
     });
     await render();
     await setValue("settings-current-password", "wrong-password");
