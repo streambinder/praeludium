@@ -2704,7 +2704,8 @@
       "DistBand": {
         "type": "object",
         "required": [
-          "label",
+          "minMinutes",
+          "maxMinutes",
           "count"
         ],
         "properties": {
@@ -2712,8 +2713,14 @@
             "type": "integer",
             "format": "int64"
           },
-          "label": {
-            "type": "string"
+          "maxMinutes": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "minMinutes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Band edges in minutes. The app formats the label."
           }
         }
       },
@@ -2768,18 +2775,14 @@
       },
       "ErrorBody": {
         "type": "object",
-        "description": "One API failure: a stable code, the localized message\nkey the app renders, the message in the request\nlanguage, and its interpolation arguments.",
+        "description": "One API failure: a stable code, the message key\nthe app translates, and its interpolation\narguments. No localized text crosses the wire.",
         "required": [
           "code",
           "messageKey",
-          "message",
           "messageArgs"
         ],
         "properties": {
           "code": {
-            "type": "string"
-          },
-          "message": {
             "type": "string"
           },
           "messageArgs": {
@@ -2901,11 +2904,12 @@
       },
       "Message": {
         "type": "object",
+        "description": "One auth answer the app translates from its catalog.",
         "required": [
-          "message"
+          "messageKey"
         ],
         "properties": {
-          "message": {
+          "messageKey": {
             "type": "string"
           }
         }
@@ -3369,7 +3373,8 @@
           "inTop",
           "forecastDate",
           "forecastScore",
-          "forecastWhy"
+          "forecastReasonKind",
+          "forecastReasonName"
         ],
         "properties": {
           "candidates": {
@@ -3379,13 +3384,17 @@
           "forecastDate": {
             "type": "string"
           },
+          "forecastReasonKind": {
+            "type": "string",
+            "description": "Forecast reason kind the app translates: after,\nurgency, threshold, or empty in the top 8."
+          },
+          "forecastReasonName": {
+            "type": "string",
+            "description": "Audition name the forecast reason names."
+          },
           "forecastScore": {
             "type": "number",
             "format": "double"
-          },
-          "forecastWhy": {
-            "type": "string",
-            "description": "Localized forecast reason, empty when in the top 8."
           },
           "hasUpcoming": {
             "type": "boolean"
@@ -4238,9 +4247,16 @@
         "required": [
           "name",
           "pct",
-          "val"
+          "minutes",
+          "touched",
+          "total"
         ],
         "properties": {
+          "minutes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Study minutes of a time row, 0 on a coverage row."
+          },
           "name": {
             "type": "string"
           },
@@ -4248,9 +4264,15 @@
             "type": "integer",
             "format": "int64"
           },
-          "val": {
-            "type": "string",
-            "description": "Display-ready value, duration or fraction."
+          "total": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Total pieces of a coverage row, 0 on a time row."
+          },
+          "touched": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Touched pieces of a coverage row."
           }
         }
       },

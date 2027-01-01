@@ -6,7 +6,6 @@
 //! confidence feedback, then by study time and recency.
 
 use crate::db::{App, Result};
-use crate::i18n::{FmtArg, decimal, dur, tr, tr_plural};
 use rusqlite::params;
 use serde::Serialize;
 
@@ -38,10 +37,6 @@ pub struct PrepTile {
     pub w: f64,
     #[serde(rename = "H")]
     pub h: f64,
-    #[serde(rename = "Title")]
-    pub title: String, // tooltip text
-    #[serde(rename = "Corner")]
-    pub corner: String, // CSS classes for tiles on the map corners
     #[serde(rename = "Optional")]
     pub optional: bool, // true when the tile is a choice for the scoped audition
     #[serde(rename = "Hidden")]
@@ -200,9 +195,7 @@ impl App {
         std::collections::HashMap<i64, i64>,
         std::collections::HashMap<i64, f64>,
     )> {
-        // Only levels and scores are read here; tile titles keep the
-        // source language and are discarded by the caller.
-        let tiles = self.prep_tiles(user_id, &crate::db::today_str(), PREP_BIAS_DESKTOP, "en")?;
+        let tiles = self.prep_tiles(user_id, &crate::db::today_str(), PREP_BIAS_DESKTOP)?;
         let mut scores = std::collections::HashMap::new();
         for t in &tiles {
             scores.insert(t.piece_id, t.prep);
@@ -240,7 +233,7 @@ impl App {
     /// Fill level and prep on each piece and on its linked auditions
     /// with today's preparation values, for cards and chips.
     pub fn stamp_prep_levels(&self, user_id: i64, pieces: &mut [crate::db::Piece]) -> Result<()> {
-        let tiles = self.prep_tiles(user_id, &crate::db::today_str(), PREP_BIAS_DESKTOP, "en")?;
+        let tiles = self.prep_tiles(user_id, &crate::db::today_str(), PREP_BIAS_DESKTOP)?;
         let mut by_piece = std::collections::HashMap::new();
         let mut scores = std::collections::HashMap::new();
         for t in &tiles {
@@ -293,14 +286,8 @@ impl App {
 
     /// The treemap tiles for every active piece, laid out with the
     /// given aspect bias.
-    pub fn prep_tiles(
-        &self,
-        user_id: i64,
-        today: &str,
-        bias: f64,
-        lang: &str,
-    ) -> Result<Vec<PrepTile>> {
-        self.prep_tiles_for(user_id, today, bias, PrepFilter::All, lang)
+    pub fn prep_tiles(&self, user_id: i64, today: &str, bias: f64) -> Result<Vec<PrepTile>> {
+        self.prep_tiles_for(user_id, today, bias, PrepFilter::All)
     }
 
     /// Build the preparation map tiles for one filter view.
@@ -310,7 +297,6 @@ impl App {
         today_str: &str,
         bias: f64,
         filter: PrepFilter<'_>,
-        lang: &str,
     ) -> Result<Vec<PrepTile>> {
         let pieces = self.list_pieces(user_id, 0, "", "")?;
         let today = chrono::NaiveDate::parse_from_str(today_str, "%Y-%m-%d").map_err(|e| {
@@ -352,27 +338,6 @@ impl App {
             let (score, level, avg_conf, rated) = prep_score(p.difficulty, &observations, today);
             let minutes: i64 = sessions.iter().map(|s| s.minutes).sum();
             let label = format!("{} — {}", p.composer, p.work).trim().to_string();
-            let mut title = format!(
-                "{}\n{} · {} · {}",
-                label,
-                tr(
-                    lang,
-                    "prepmap.tile_difficulty",
-                    &[FmtArg::Int(p.difficulty)]
-                ),
-                tr_plural(lang, "sessions.count", sessions.len() as i64, &[]),
-                dur(minutes)
-            );
-            if rated {
-                title += &format!(
-                    " · {}",
-                    tr(
-                        lang,
-                        "prepmap.tile_conf",
-                        &[FmtArg::Str(decimal(lang, avg_conf))]
-                    )
-                );
-            }
             // The badge is meaningful only for a view scoped to
             // exactly one audition: in wider views the same piece
             // can be a choice for one audition and mandatory for
@@ -390,7 +355,6 @@ impl App {
                 avg_conf,
                 rated,
                 prep: score,
-                title,
                 optional,
                 ..Default::default()
             });
@@ -433,11 +397,6 @@ impl App {
                     tiles.iter().filter(|m| ids.contains(&m.piece_id)).collect();
                 let preps: Vec<f64> = members.iter().map(|m| m.prep).collect();
                 let leader = cluster_leader_index(&preps).map(|index| members[index]);
-                let all_labels = members
-                    .iter()
-                    .map(|m| m.label.as_str())
-                    .collect::<Vec<_>>()
-                    .join(" / ");
                 let (label, piece_id, hidden) = match leader {
                     Some(l) => (l.label.clone(), l.piece_id, members.len() as i64 - 1),
                     None => (
@@ -466,23 +425,6 @@ impl App {
                     .iter()
                     .map(|m| m.prep)
                     .fold(f64::NEG_INFINITY, f64::max);
-                let mut title = format!(
-                    "{}\n{} · {} · {}",
-                    all_labels,
-                    tr(lang, "prepmap.tile_difficulty", &[FmtArg::Int(difficulty)]),
-                    tr_plural(lang, "sessions.count", sessions, &[]),
-                    dur(minutes)
-                );
-                if rated {
-                    title += &format!(
-                        " · {}",
-                        tr(
-                            lang,
-                            "prepmap.tile_conf",
-                            &[FmtArg::Str(decimal(lang, avg_conf))]
-                        )
-                    );
-                }
                 merged.push(PrepTile {
                     piece_id,
                     label,
@@ -494,7 +436,6 @@ impl App {
                     avg_conf,
                     rated,
                     prep,
-                    title,
                     optional: true,
                     ..Default::default()
                 });
@@ -514,7 +455,6 @@ impl App {
                 .then_with(|| a.piece_id.cmp(&b.piece_id))
         });
         layout_treemap(&mut tiles, 0.0, 0.0, 100.0, 100.0, bias);
-        mark_corners(&mut tiles);
         Ok(tiles)
     }
 }
@@ -640,26 +580,6 @@ pub fn prep_level_from_score(score: f64) -> i64 {
     level.min(4)
 }
 
-/// Flag the tiles touching the map corners so the app can
-/// round their outer corner like the panel around the map.
-fn mark_corners(tiles: &mut [PrepTile]) {
-    const EPS: f64 = 0.01;
-    for t in tiles.iter_mut() {
-        if t.x < EPS && t.y < EPS {
-            t.corner += " ctl";
-        }
-        if t.x + t.w > 100.0 - EPS && t.y < EPS {
-            t.corner += " ctr";
-        }
-        if t.x < EPS && t.y + t.h > 100.0 - EPS {
-            t.corner += " cbl";
-        }
-        if t.x + t.w > 100.0 - EPS && t.y + t.h > 100.0 - EPS {
-            t.corner += " cbr";
-        }
-    }
-}
-
 /// Fill the box with binary splits along the longer side of each
 /// rect. Weights grow with difficulty^1.5, which exaggerates the
 /// area difference between easy and hard pieces beyond the linear
@@ -783,8 +703,6 @@ mod tests {
             assert!(t.w > 0.0 && t.h > 0.0);
             assert!(t.x + t.w <= 100.01 && t.y + t.h <= 100.01);
         }
-        mark_corners(&mut tiles);
-        assert!(tiles.iter().any(|t| t.corner.contains("ctl")));
     }
 
     #[test]
@@ -879,7 +797,6 @@ mod tests {
                 "2026-10-14",
                 PREP_BIAS_DESKTOP,
                 PrepFilter::Selected(&selected),
-                "en",
             )
             .unwrap();
         let merged = tiles
@@ -891,8 +808,6 @@ mod tests {
         assert_eq!(merged.label, "Comp — One");
         assert_eq!(merged.piece_id, p1);
         assert_eq!(merged.hidden, 1);
-        assert!(merged.title.contains("Comp — One / Comp — Two"));
-        assert_eq!(merged.title.matches('·').count(), 3);
     }
 
     #[test]
@@ -915,7 +830,6 @@ mod tests {
                 "2026-10-14",
                 PREP_BIAS_DESKTOP,
                 PrepFilter::Selected(&selected),
-                "en",
             )
             .unwrap();
         let merged = tiles.iter().find(|t| t.optional).expect("merged pool tile");
@@ -938,7 +852,6 @@ mod tests {
                 "2026-10-14",
                 PREP_BIAS_DESKTOP,
                 PrepFilter::Selected(&selected),
-                "en",
             )
             .unwrap();
         let merged = tiles.iter().find(|t| t.optional).expect("merged pool tile");
@@ -984,7 +897,6 @@ mod tests {
                 "2026-10-14",
                 PREP_BIAS_DESKTOP,
                 PrepFilter::Upcoming(&upcoming_sel),
-                "en",
             )
             .unwrap();
         let labels: Vec<&str> = tiles.iter().map(|t| t.label.as_str()).collect();
@@ -999,7 +911,6 @@ mod tests {
                 "2026-10-14",
                 PREP_BIAS_DESKTOP,
                 PrepFilter::Selected(&past_sel),
-                "en",
             )
             .unwrap();
         let labels: Vec<&str> = tiles.iter().map(|t| t.label.as_str()).collect();
@@ -1049,7 +960,7 @@ mod tests {
         let app = test_app();
         let (aid, p1, _) = seed_pool(&app);
         let wide = app
-            .prep_tiles(UID, "2026-10-14", PREP_BIAS_DESKTOP, "en")
+            .prep_tiles(UID, "2026-10-14", PREP_BIAS_DESKTOP)
             .unwrap();
         let single = wide
             .iter()
@@ -1062,7 +973,6 @@ mod tests {
                 "2026-10-14",
                 PREP_BIAS_DESKTOP,
                 PrepFilter::Selected(&selected),
-                "en",
             )
             .unwrap();
         let merged = tiles

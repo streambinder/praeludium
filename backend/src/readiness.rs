@@ -2,8 +2,7 @@
 //! trend, tempo signal and the weakest pieces of one audition.
 
 use crate::db::{App, Audition, Piece, Result};
-use crate::i18n::date_dmy;
-use crate::stats::{CHART_X0, CHART_X1, ChartDot, ChartGrid, ConfSession, StatRow, f1s};
+use crate::stats::{ConfSession, StatRow};
 use rusqlite::params;
 use serde::Serialize;
 
@@ -17,90 +16,6 @@ use serde::Serialize;
 pub struct TempoPoint {
     pub date: String,
     pub bpm: i64,
-}
-
-#[derive(Debug, Clone, Default, Serialize)]
-pub struct TempoChart {
-    #[serde(rename = "Points")]
-    pub points: Vec<ChartDot>,
-    #[serde(rename = "Pts")]
-    pub pts: String,
-    #[serde(rename = "Grid")]
-    pub grid: Vec<ChartGrid>,
-    #[serde(rename = "TargetY")]
-    pub target_y: String,
-    #[serde(rename = "HasTarget")]
-    pub has_target: bool,
-    #[serde(rename = "First")]
-    pub first: String,
-    #[serde(rename = "Last")]
-    pub last: String,
-    #[serde(rename = "FirstX")]
-    pub first_x: String,
-    #[serde(rename = "LastX")]
-    pub last_x: String,
-    #[serde(rename = "Single")]
-    pub single: bool,
-}
-
-pub fn build_tempo_chart(pts: &[TempoPoint], target: i64, has_target: bool) -> TempoChart {
-    const PLOT_TOP: f64 = 10.0;
-    const PLOT_BOT: f64 = 138.0;
-    let (mut lo, mut hi) = (f64::INFINITY, f64::NEG_INFINITY);
-    for p in pts {
-        lo = lo.min(p.bpm as f64);
-        hi = hi.max(p.bpm as f64);
-    }
-    if has_target {
-        lo = lo.min(target as f64);
-        hi = hi.max(target as f64);
-    }
-    if hi - lo < 10.0 {
-        hi = lo + 10.0;
-    }
-    let pad = (hi - lo) * 0.08;
-    lo -= pad;
-    hi += pad;
-    let y = |v: f64| PLOT_BOT - (v - lo) / (hi - lo) * (PLOT_BOT - PLOT_TOP);
-    let mut chart = TempoChart::default();
-    for i in 0..=3 {
-        let v = lo + (hi - lo) * i as f64 / 3.0;
-        chart.grid.push(ChartGrid {
-            y: f1s(y(v)),
-            label: (v.round() as i64).to_string(),
-        });
-    }
-    let n = pts.len();
-    let x = |i: usize| {
-        if n == 1 {
-            (CHART_X0 + CHART_X1) / 2.0
-        } else {
-            CHART_X0 + i as f64 * (CHART_X1 - CHART_X0) / (n - 1) as f64
-        }
-    };
-    for (i, p) in pts.iter().enumerate() {
-        if i > 0 {
-            chart.pts += " ";
-        }
-        chart.pts += &format!("{},{}", f1s(x(i)), f1s(y(p.bpm as f64)));
-        chart.points.push(ChartDot {
-            x: f1s(x(i)),
-            y: f1s(y(p.bpm as f64)),
-            title: format!("{} — {}", date_dmy(&p.date), p.bpm),
-        });
-    }
-    if has_target {
-        chart.has_target = true;
-        chart.target_y = f1s(y(target as f64));
-    }
-    if n > 0 {
-        chart.first = pts[0].date.clone();
-        chart.last = pts[n - 1].date.clone();
-        chart.first_x = f1s(x(0));
-        chart.last_x = f1s(x(n - 1));
-        chart.single = n == 1;
-    }
-    chart
 }
 
 /// Extract the BPM-carrying sessions of a piece, oldest first.
@@ -214,7 +129,9 @@ impl App {
         Ok(StatRow {
             name: c.name.clone(),
             pct,
-            val: format!("{touched}/{total} · {pct}%"),
+            touched,
+            total,
+            ..Default::default()
         })
     }
 
@@ -351,26 +268,6 @@ mod tests {
     const UID: i64 = 1;
 
     #[test]
-    fn tempo_chart_scales_points_and_target() {
-        let pts = vec![
-            TempoPoint {
-                date: "2026-10-01".into(),
-                bpm: 60,
-            },
-            TempoPoint {
-                date: "2026-10-10".into(),
-                bpm: 72,
-            },
-        ];
-        let chart = build_tempo_chart(&pts, 80, true);
-        assert_eq!(chart.points.len(), 2);
-        assert!(chart.has_target);
-        assert!(!chart.pts.is_empty());
-        assert_eq!(chart.grid.len(), 4);
-        assert_eq!(chart.first, "2026-10-01");
-    }
-
-    #[test]
     fn tempo_points_reverse_and_filter() {
         let sessions = vec![
             crate::db::Session {
@@ -439,30 +336,6 @@ mod tests {
     }
 
     #[test]
-    fn tempo_chart_single_point_and_narrow_range() {
-        let one = vec![TempoPoint {
-            date: "2026-10-01".into(),
-            bpm: 60,
-        }];
-        let chart = build_tempo_chart(&one, 0, false);
-        assert!(chart.single);
-        assert_eq!(chart.first_x, chart.last_x);
-        let close = vec![
-            TempoPoint {
-                date: "2026-10-01".into(),
-                bpm: 60,
-            },
-            TempoPoint {
-                date: "2026-10-02".into(),
-                bpm: 63,
-            },
-        ];
-        let chart = build_tempo_chart(&close, 0, false);
-        assert!(!chart.has_target);
-        assert_eq!(chart.points.len(), 2);
-    }
-
-    #[test]
     fn latest_bpm_reads_the_newest_session() {
         let app = test_app();
         let (_, p1, p2) = seed(&app);
@@ -480,7 +353,7 @@ mod tests {
         };
         let row = app.readiness_coverage(UID, &aud, "2026-01-01").unwrap();
         assert_eq!(row.pct, 0);
-        assert_eq!(row.val, "");
+        assert_eq!((row.touched, row.total), (0, 0));
         let (aid, _, _) = seed(&app);
         let aud = Audition {
             id: aid,
@@ -488,7 +361,7 @@ mod tests {
             ..Default::default()
         };
         let row = app.readiness_coverage(UID, &aud, "2026-01-01").unwrap();
-        assert_eq!(row.val, "1/2 · 50%");
+        assert_eq!((row.touched, row.total, row.pct), (1, 2, 50));
     }
 
     #[test]
@@ -536,7 +409,7 @@ mod tests {
             .unwrap();
         }
         let row = app.readiness_coverage(UID, &aud, "2026-01-01").unwrap();
-        assert_eq!(row.val, "1/2 · 50%");
+        assert_eq!((row.touched, row.total, row.pct), (1, 2, 50));
         {
             let db = app.db.lock().unwrap();
             db.execute(
@@ -546,7 +419,7 @@ mod tests {
             .unwrap();
         }
         let row = app.readiness_coverage(UID, &aud, "2026-01-01").unwrap();
-        assert_eq!(row.val, "2/2 · 100%");
+        assert_eq!((row.touched, row.total, row.pct), (2, 2, 100));
     }
 
     #[test]
@@ -677,7 +550,7 @@ mod tests {
             ..Default::default()
         };
         let row = app.readiness_coverage(UID, &aud, "2026-01-01").unwrap();
-        assert_eq!(row.val, "3/3 · 100%");
+        assert_eq!((row.touched, row.total, row.pct), (3, 3, 100));
     }
 
     #[test]
@@ -804,18 +677,10 @@ mod scope_tests {
             name: "B".into(),
             ..Default::default()
         };
-        assert_eq!(
-            app.readiness_coverage(UID, &aud1, "2026-01-01")
-                .unwrap()
-                .val,
-            "3/3 · 100%"
-        );
-        assert_eq!(
-            app.readiness_coverage(UID, &aud2, "2026-01-01")
-                .unwrap()
-                .val,
-            "2/3 · 66%"
-        );
+        let row = app.readiness_coverage(UID, &aud1, "2026-01-01").unwrap();
+        assert_eq!((row.touched, row.total, row.pct), (3, 3, 100));
+        let row = app.readiness_coverage(UID, &aud2, "2026-01-01").unwrap();
+        assert_eq!((row.touched, row.total, row.pct), (2, 3, 66));
         // Weakest: for audition 2, piece 3 earns nothing from
         // its out-of-scope session and ranks first at zero.
         let pieces = app.list_pieces(UID, a2, "", "").unwrap();

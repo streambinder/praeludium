@@ -161,6 +161,9 @@ async fn register_and_verify(h: &Harness, email: &str, password: &str) {
     )
     .await;
     assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    // The generic answer carries a key, never localized text.
+    assert_eq!(reply.json()["messageKey"], "auth.generic_message");
+    assert!(reply.json().get("message").is_none());
     let token = last_token(h);
     let reply = call(
         &h.router,
@@ -375,7 +378,8 @@ async fn register_validation_and_gate_precedence() {
     .await;
     assert_eq!(reply.status, StatusCode::FORBIDDEN);
     assert_eq!(reply.json()["code"], "registrations_disabled");
-    assert_eq!(reply.json()["message"], "registrations are disabled");
+    assert_eq!(reply.json()["messageKey"], "err.registrations_disabled");
+    assert!(reply.json().get("message").is_none());
 
     // Mail closed with registrations open answers 404.
     let h = closed_harness();

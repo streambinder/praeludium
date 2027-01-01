@@ -11,8 +11,9 @@ import { Card } from "@/components/ui/card";
 import { Progress } from "@/components/ui/input";
 import { fmtDate, fmtNum, t, tn } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
+import { statValue } from "./Diary";
 
-/** Duration as the backend renders it: 45m, 1:00h, 3:04h. */
+/** Duration in compact form: 45m, 1:00h, 3:04h. */
 function dur(minutes: number): string {
   if (minutes < 60) return `${minutes}m`;
   return `${Math.floor(minutes / 60)}:${String(minutes % 60).padStart(2, "0")}h`;
@@ -245,7 +246,7 @@ export default function Readiness() {
           <BarRow
             name={data.coverage.name || auditionTitle(a)}
             pct={data.coverage.pct}
-            value={data.coverage.val}
+            value={statValue(data.coverage, "coverage")}
           />
         </Section>
 

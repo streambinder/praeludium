@@ -75,16 +75,16 @@ export function QueryState({
 
 export function errorMessage(error: unknown): string {
   if (error && typeof error === "object") {
-    const body = error as { message?: string; messageKey?: string };
+    const body = error as { messageKey?: string; messageArgs?: string[] };
     if (body.messageKey) {
-      const text = t(body.messageKey as MessageKey);
+      const text = t(
+        body.messageKey as MessageKey,
+        ...(body.messageArgs ?? []),
+      );
       if (text !== body.messageKey) return text;
     }
-    if (body.message) return body.message;
   }
-  return t("err.internal" as MessageKey) === "err.internal"
-    ? "Error"
-    : t("err.internal" as MessageKey);
+  return t("err.internal");
 }
 
 /** Confirmation toast for a successful form submission. */

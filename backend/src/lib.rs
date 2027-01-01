@@ -5,7 +5,7 @@ pub mod api;
 pub mod auth;
 pub mod db;
 pub mod handlers;
-pub mod i18n;
+pub mod language;
 pub mod mocks;
 pub mod prepmap;
 pub mod readiness;

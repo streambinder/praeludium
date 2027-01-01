@@ -265,11 +265,14 @@ describe("manual session form", () => {
   });
 
   it("toasts the error and keeps fields on failure", async () => {
-    state.session.mockRejectedValue({ message: "boom" });
+    state.session.mockRejectedValue({
+      messageKey: "err.internal",
+      messageArgs: [],
+    });
     await fill();
     await submit("manual-piece");
     await until(() => vi.mocked(toast.error).mock.calls.length > 0);
-    expect(toast.error).toHaveBeenCalledWith("boom");
+    expect(toast.error).toHaveBeenCalledWith("internal error");
     expect(toast.success).not.toHaveBeenCalled();
     expect(field<HTMLSelectElement>("manual-piece").value).toBe("1");
     expect(field<HTMLInputElement>("manual-minutes").value).toBe("45");
@@ -309,11 +312,14 @@ describe("plan card session form", () => {
   });
 
   it("toasts the error and keeps fields on failure", async () => {
-    state.session.mockRejectedValue({ message: "boom" });
+    state.session.mockRejectedValue({
+      messageKey: "err.internal",
+      messageArgs: [],
+    });
     await fill();
     await submit("note-1");
     await until(() => vi.mocked(toast.error).mock.calls.length > 0);
-    expect(toast.error).toHaveBeenCalledWith("boom");
+    expect(toast.error).toHaveBeenCalledWith("internal error");
     expect(toast.success).not.toHaveBeenCalled();
     expect(field<HTMLInputElement>("minutes-1").value).toBe("35");
     expect(field<HTMLInputElement>("confidence-1").value).toBe("5");
@@ -342,11 +348,14 @@ describe("availability form", () => {
   });
 
   it("toasts the error and keeps fields on failure", async () => {
-    state.availability.mockRejectedValue({ message: "boom" });
+    state.availability.mockRejectedValue({
+      messageKey: "err.internal",
+      messageArgs: [],
+    });
     await fill();
     await submit("avail-label");
     await until(() => vi.mocked(toast.error).mock.calls.length > 0);
-    expect(toast.error).toHaveBeenCalledWith("boom");
+    expect(toast.error).toHaveBeenCalledWith("internal error");
     expect(toast.success).not.toHaveBeenCalled();
     expect(field<HTMLInputElement>("avail-start").value).toBe("10:00");
     expect(field<HTMLInputElement>("avail-end").value).toBe("13:00");
@@ -370,11 +379,14 @@ describe("baseline form", () => {
   });
 
   it("toasts the error and keeps the value on failure", async () => {
-    state.baseline.mockRejectedValue({ message: "boom" });
+    state.baseline.mockRejectedValue({
+      messageKey: "err.internal",
+      messageArgs: [],
+    });
     await fill();
     await submit("baseline-1");
     await until(() => vi.mocked(toast.error).mock.calls.length > 0);
-    expect(toast.error).toHaveBeenCalledWith("boom");
+    expect(toast.error).toHaveBeenCalledWith("internal error");
     expect(toast.success).not.toHaveBeenCalled();
     expect(field<HTMLInputElement>("baseline-1").value).toBe("4");
   });

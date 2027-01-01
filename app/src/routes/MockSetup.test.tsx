@@ -170,13 +170,16 @@ describe("mock setup form", () => {
   });
 
   it("toasts the error and keeps fields on failure", async () => {
-    state.create.mockRejectedValue({ message: "boom" });
+    state.create.mockRejectedValue({
+      messageKey: "err.internal",
+      messageArgs: [],
+    });
     await render();
     await chooseSample();
     await setCount("9");
     await submit();
     await until(() => vi.mocked(toast.error).mock.calls.length > 0);
-    expect(toast.error).toHaveBeenCalledWith("boom");
+    expect(toast.error).toHaveBeenCalledWith("internal error");
     expect(toast.success).not.toHaveBeenCalled();
     expect(state.navigate).not.toHaveBeenCalled();
     expect(field<HTMLInputElement>("mock-count").value).toBe("9");
